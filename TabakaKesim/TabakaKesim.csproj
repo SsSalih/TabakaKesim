@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- Eski yayın çıktısı yeni yayının içine kopyalanmasın -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);publish/**</DefaultItemExcludes>
     <ApplicationIcon>TabakaKesim.ico</ApplicationIcon>
   </PropertyGroup>
 

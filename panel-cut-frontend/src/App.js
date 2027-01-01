@@ -1,20 +1,6 @@
-import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
-import { Stage, Layer, Rect, Line, Text, Group } from 'react-konva';
-
-// --- MOCK DATA ---
-const mockData = [
-  {
-    sheet: { w: 2800, h: 2100, id: 1 },
-    layout: [
-      { partId: 3, x: 0, y: 0, w: 1000, h: 500, finishedAtStep: 2 },
-      { partId: 1, x: 0, y: 504, w: 800, h: 600, finishedAtStep: 4 }
-    ],
-    steps: [
-      { stepNumber: 1, description: "Tabaka 1: Başlangıç...", axis: null, cutValue: 0 },
-      { stepNumber: 2, description: "Yatay Kesim...", axis: "y", cutValue: 504 }
-    ]
-  }
-];
+import React, { useState, useEffect, useRef } from 'react';
+import CutSheet from './CutSheet';
+import PhotoImport from './PhotoImport';
 
 const App = () => {
   // --- THEME STATE ---
@@ -23,12 +9,14 @@ const App = () => {
   // --- UI STATE ---
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [windowSize, setWindowSize] = useState({ width: window.innerWidth, height: window.innerHeight });
-  const canvasContainerRef = useRef(null);
-  const [canvasDimensions, setCanvasDimensions] = useState({ width: 800, height: 600 });
+  const fileRef = useRef(null);
+  const [photo, setPhoto] = useState(null);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
 
   // --- APP STATE ---
-  const [optimizationResult, setOptimizationResult] = useState(mockData);
-  const [sheetSteps, setSheetSteps] = useState({ 0: 0 });
+  const [optimizationResult, setOptimizationResult] = useState([]);
+  const [activeSheet, setActiveSheet] = useState(0);
   const [parts, setParts] = useState([]);
   const [newPart, setNewPart] = useState({ width: '', height: '', count: 1 });
   const [editingId, setEditingId] = useState(null);
@@ -36,6 +24,9 @@ const App = () => {
   const [saveName, setSaveName] = useState("");
   const [sheetWidth, setSheetWidth] = useState(2800);
   const [sheetHeight, setSheetHeight] = useState(2100);
+  const [kerf, setKerf] = useState(3);
+  const [allowRotate, setAllowRotate] = useState(false);
+  const [allowTrim, setAllowTrim] = useState(false);
 
   // --- RESIZE LISTENER ---
   useEffect(() => {
@@ -45,14 +36,6 @@ const App = () => {
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
-
-  // --- CANVAS SIZING LOGIC ---
-  useLayoutEffect(() => {
-    if (canvasContainerRef.current) {
-      const { offsetWidth, offsetHeight } = canvasContainerRef.current;
-      setCanvasDimensions({ width: offsetWidth - 20, height: offsetHeight - 20 });
-    }
-  }, [windowSize, isSidebarOpen, optimizationResult]);
 
   // --- HISTORY LOGIC ---
   useEffect(() => {
@@ -92,6 +75,9 @@ const App = () => {
 
         setSheetWidth(request.sheet.width);
         setSheetHeight(request.sheet.height);
+        setKerf(request.sheet.kerfSize);
+        setAllowRotate(!!request.allowRotate);
+        setAllowTrim(!!request.allowTrim);
 
         const uiParts = request.parts.map((p, index) => ({
           id: Date.now() + index,
@@ -101,11 +87,10 @@ const App = () => {
         }));
         setParts(uiParts);
 
-        setOptimizationResult(result);
-
-        const initialSteps = {};
-        result.forEach((_, idx) => initialSteps[idx] = 0);
-        setSheetSteps(initialSteps);
+        setMessage('');
+        // Eski (karışık yerleşimli) kayıtlar yeni kesim mantığıyla baştan hesaplanır
+        if (result.every(r => r.strips)) showResult(result);
+        else send('calculate', request);
       })
       .catch(err => console.error("Load history failed:", err));
   };
@@ -146,77 +131,78 @@ const App = () => {
     setEditingId(null);
   };
 
-  const handleCalculate = () => {
-    const payload = {
-      parts: parts.map(p => ({
-        width: Number(p.width),
-        height: Number(p.height),
-        count: Number(p.count),
-        id: 0
-      })),
-      sheet: {
-        width: Number(sheetWidth),
-        height: Number(sheetHeight),
-        kerfSize: 3
-      }
-    };
-
-    fetch('/api/Optimization/calculate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    })
-      .then(res => {
-        if (!res.ok) throw new Error("Calculation failed");
-        return res.json();
-      })
-      .then(data => {
-        setOptimizationResult(data);
-        const initialSteps = {};
-        data.forEach((_, idx) => initialSteps[idx] = 0);
-        setSheetSteps(initialSteps);
-      })
-      .catch(err => console.error("Error:", err));
+  const showResult = (data) => {
+    setOptimizationResult(data);
+    setActiveSheet(0);
   };
 
-  const handleManualSave = () => {
-    if (!saveName.trim()) return;
+  const buildRequest = (list) => ({
+    parts: list.map(p => ({
+      id: 0,
+      width: Number(p.width),
+      height: Number(p.height),
+      count: Number(p.count)
+    })),
+    sheet: {
+      width: Number(sheetWidth),
+      height: Number(sheetHeight),
+      kerfSize: Number(kerf)
+    },
+    allowRotate,
+    allowTrim
+  });
 
-    const payload = {
-      name: saveName,
-      request: {
-        parts: parts.map(p => ({
-          width: Number(p.width),
-          height: Number(p.height),
-          count: Number(p.count),
-          id: 0
-        })),
-        sheet: {
-          width: Number(sheetWidth),
-          height: Number(sheetHeight),
-          kerfSize: 3
-        }
+  const send = async (action, payload) => {
+    setBusy(true);
+    setMessage('');
+    try {
+      const res = await fetch(`/api/Optimization/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        // Sunucunun kendi açıklaması düz yazıdır; JSON ise teknik hatadır
+        throw new Error(text && !text.startsWith('{') ? text : 'Ölçüler hesaplanamadı. Değerleri kontrol edin.');
       }
-    };
+      showResult(await res.json());
+      return true;
+    } catch (err) {
+      setMessage(err instanceof TypeError ? 'Sunucuya ulaşılamadı.' : err.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
 
-    fetch('/api/Optimization/save', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    })
-      .then(res => {
-        if (!res.ok) throw new Error("Save failed");
-        return res.json();
-      })
-      .then(data => {
-        setOptimizationResult(data);
-        const initialSteps = {};
-        data.forEach((_, idx) => initialSteps[idx] = 0);
-        setSheetSteps(initialSteps);
-        fetchHistory();
-        setSaveName("");
-      })
-      .catch(err => console.error("Error:", err));
+  const calculate = (list) => {
+    if (list.length === 0) {
+      setMessage('Önce parça ekleyin veya ölçü listesinin resmini seçin.');
+      return;
+    }
+    send('calculate', buildRequest(list));
+  };
+
+  const handleManualSave = async () => {
+    if (!saveName.trim()) return;
+    if (await send('save', { name: saveName.trim(), request: buildRequest(parts) })) {
+      fetchHistory();
+      setSaveName("");
+    }
+  };
+
+  const handleRemovePart = (e, id) => {
+    e.stopPropagation();
+    setParts(parts.filter(p => p.id !== id));
+    if (editingId === id) handleCancelEdit();
+  };
+
+  const handlePhotoAccept = (found) => {
+    const list = [...parts, ...found.map((p, i) => ({ ...p, id: Date.now() + i }))];
+    setParts(list);
+    setPhoto(null);
+    calculate(list);
   };
 
   // --- THEME DEFINITION ---
@@ -242,13 +228,14 @@ const App = () => {
 
   const styles = {
     container: {
-      height: '100vh',
+      height: isMobile ? 'auto' : '100vh',
+      minHeight: '100vh',
       backgroundColor: theme.bg,
       color: theme.text,
       fontFamily: "'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
       display: 'flex',
       flexDirection: 'column',
-      overflow: 'hidden',
+      overflow: isMobile ? 'visible' : 'hidden',
       transition
     },
     header: {
@@ -290,6 +277,7 @@ const App = () => {
     },
     leftPanel: {
       width: isMobile ? '100%' : '320px',
+      boxSizing: 'border-box',
       flexShrink: 0,
       backgroundColor: theme.panelBg,
       borderRight: isMobile ? 'none' : `1px solid ${theme.panelBorder}`,
@@ -311,7 +299,7 @@ const App = () => {
     },
     rightPanel: {
       flexShrink: 0,
-      width: isSidebarOpen ? '250px' : '40px',
+      width: isMobile ? '100%' : isSidebarOpen ? '250px' : '40px',
       backgroundColor: theme.panelBg,
       borderLeft: `1px solid ${theme.panelBorder}`,
       transition: `width 0.3s ease, ${transition}`,
@@ -340,8 +328,9 @@ const App = () => {
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      writingMode: 'vertical-rl',
-      transform: 'rotate(180deg)',
+      writingMode: isMobile ? 'horizontal-tb' : 'vertical-rl',
+      transform: isMobile ? 'none' : 'rotate(180deg)',
+      padding: isMobile ? '10px' : 0,
       cursor: 'pointer',
       transition
     },
@@ -427,7 +416,7 @@ const App = () => {
           <h3 style={{ marginTop: 0 }}>Tabaka & Parça</h3>
 
           <div style={{ marginBottom: '15px' }}>
-            <label style={styles.label}>Tabaka Genişlik (mm)</label>
+            <label style={styles.label}>Tabaka Uzun Kenar (mm)</label>
             <input
               type="number"
               value={sheetWidth}
@@ -436,7 +425,7 @@ const App = () => {
             />
           </div>
           <div style={{ marginBottom: '20px' }}>
-            <label style={styles.label}>Tabaka Yükseklik (mm)</label>
+            <label style={styles.label}>Tabaka Kısa Kenar (mm)</label>
             <input
               type="number"
               value={sheetHeight}
@@ -445,12 +434,49 @@ const App = () => {
             />
           </div>
 
+          <div style={{ marginBottom: '15px' }}>
+            <label style={styles.label} htmlFor="kerf">Testere Payı (mm)</label>
+            <input
+              id="kerf"
+              type="number"
+              min="0"
+              step="0.1"
+              value={kerf}
+              onChange={e => setKerf(e.target.value)}
+              style={styles.input}
+            />
+          </div>
+          <label style={{ ...styles.label, cursor: 'pointer' }}>
+            <input type="checkbox" checked={allowRotate} onChange={e => setAllowRotate(e.target.checked)} />
+            {' '}Parçalar döndürülebilir (desensiz malzeme)
+          </label>
+          <label style={{ ...styles.label, cursor: 'pointer' }}>
+            <input type="checkbox" checked={allowTrim} onChange={e => setAllowTrim(e.target.checked)} />
+            {' '}Bant artığından dar parça da çıkar (ek kesim)
+          </label>
+
           <hr style={{ borderColor: theme.panelBorder, margin: '20px 0' }} />
+
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            aria-label="Ölçü listesi resmi"
+            style={{ display: 'none' }}
+            onChange={e => {
+              if (e.target.files[0]) setPhoto(e.target.files[0]);
+              e.target.value = '';
+            }}
+          />
+          <button onClick={() => fileRef.current.click()} style={{ ...styles.button, width: '100%', marginBottom: '15px', backgroundColor: '#6f42c1' }}>
+            📷 Resimden ölçü oku
+          </button>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
             <div>
-              <label style={styles.label}>Parça Genişlik</label>
+              <label style={styles.label}>En (mm)</label>
               <input
+                aria-label="Parça eni"
                 type="number"
                 value={newPart.width}
                 onChange={e => setNewPart({ ...newPart, width: e.target.value })}
@@ -458,8 +484,9 @@ const App = () => {
               />
             </div>
             <div>
-              <label style={styles.label}>Parça Yükseklik</label>
+              <label style={styles.label}>Boy (mm)</label>
               <input
+                aria-label="Parça boyu"
                 type="number"
                 value={newPart.height}
                 onChange={e => setNewPart({ ...newPart, height: e.target.value })}
@@ -503,6 +530,8 @@ const App = () => {
                 key={p.id}
                 onClick={() => handleEditClick(p)}
                 style={{
+                  display: 'flex',
+                  alignItems: 'center',
                   padding: '4px 8px',
                   fontSize: '13px',
                   cursor: 'pointer',
@@ -511,13 +540,14 @@ const App = () => {
                   marginBottom: '2px'
                 }}
               >
-                {p.count} adet - {p.width}x{p.height}mm {editingId === p.id && <b>(Dz)</b>}
+                <span style={{ flex: 1 }}>{p.count} adet - {p.width}x{p.height} mm {editingId === p.id && <b>(Dz)</b>}</span>
+                <button aria-label="Parçayı sil" onClick={e => handleRemovePart(e, p.id)} style={{ background: 'none', border: 'none', color: '#dc3545', fontSize: '18px', lineHeight: 1, cursor: 'pointer' }}>×</button>
               </div>
             ))}
           </div>
 
-          <button onClick={handleCalculate} style={{ ...styles.button, width: '100%', marginBottom: '20px' }}>
-            Maliyetlendir ve Çiz
+          <button onClick={() => calculate(parts)} disabled={busy} style={{ ...styles.button, width: '100%', marginBottom: '20px' }}>
+            {busy ? 'Hesaplanıyor…' : 'Hesapla ve Çiz'}
           </button>
 
           <div style={{ borderTop: `1px solid ${theme.panelBorder}`, paddingTop: '15px' }}>
@@ -543,115 +573,31 @@ const App = () => {
 
         {/* CENTER PANEL: CANVAS AREA */}
         <div style={styles.centerPanel}>
-          {optimizationResult.map((result, sheetIndex) => {
-            const currentStepIdx = sheetSteps[sheetIndex] || 0;
-            const currentInstruction = result.steps[currentStepIdx] || (result.steps && result.steps[0]) || {};
-
-            // Maximize Draw Area
-            const sW = result.sheet?.width || result.sheet?.w || sheetWidth;
-            const sH = result.sheet?.height || result.sheet?.h || sheetHeight;
-
-            // Scale logic based on AVAILABLE canvas size
-            const scX = canvasDimensions.width / sW;
-            const scY = canvasDimensions.height / sH;
-            const SCALE = Math.min(scX, scY) * 0.9; // 90% fill to leave margin
-
-            const handleSheetNext = () => {
-              if (result.steps && currentStepIdx < result.steps.length - 1) {
-                setSheetSteps(prev => ({ ...prev, [sheetIndex]: currentStepIdx + 1 }));
-              }
-            };
-            const handleSheetPrev = () => {
-              if (currentStepIdx > 0) {
-                setSheetSteps(prev => ({ ...prev, [sheetIndex]: currentStepIdx - 1 }));
-              }
-            };
-
-            return (
-              <div key={sheetIndex} style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}>
-
-                {/* Sheet Toolbar */}
-                <div style={{ flexShrink: 0, padding: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: `1px solid ${theme.panelBorder}` }}>
-                  <h3 style={{ margin: 0, fontSize: '18px' }}>Tabaka {sheetIndex + 1}</h3>
-                  {result.steps && (
-                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                      <button onClick={handleSheetPrev} disabled={currentStepIdx === 0} style={{ ...styles.button, padding: '5px 10px' }}>◀</button>
-                      <span style={{ fontSize: '14px' }}>Adım {currentInstruction.stepNumber}</span>
-                      <button onClick={handleSheetNext} disabled={currentStepIdx === result.steps.length - 1} style={{ ...styles.button, padding: '5px 10px' }}>▶</button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Canvas Wrapper */}
-                <div ref={canvasContainerRef} style={styles.canvasContainer}>
-                  <div style={{ border: `2px solid ${theme.text}`, boxShadow: '0 4px 8px rgba(0,0,0,0.2)' }}>
-                    <Stage width={sW * SCALE} height={sH * SCALE}>
-                      <Layer>
-                        <Rect
-                          x={0}
-                          y={0}
-                          width={sW * SCALE}
-                          height={sH * SCALE}
-                          fill={theme.sheetFill}
-                          stroke={darkMode ? "#ccc" : "black"}
-                          strokeWidth={2}
-                        />
-                        {result.layout.map((part, i) => {
-                          const isFinished = currentStepIdx >= part.finishedAtStep;
-                          return (
-                            <Group key={i}>
-                              <Rect
-                                x={part.x * SCALE}
-                                y={part.y * SCALE}
-                                width={part.w * SCALE}
-                                height={part.h * SCALE}
-                                fill={isFinished ? "#86efac" : "transparent"}
-                                stroke={darkMode ? "#333" : "#555"}
-                                strokeWidth={1}
-                                dash={isFinished ? [] : [5, 5]}
-                              />
-                              <Text
-                                x={(part.x * SCALE) + 5}
-                                y={(part.y * SCALE) + 5}
-                                text={`P-${part.partId}\n${part.w}x${part.h}`}
-                                fontSize={12 * (SCALE < 0.2 ? 0.5 : 1)}
-                                fill="#333"
-                              />
-                            </Group>
-                          );
-                        })}
-
-                        {/* CUT LINE */}
-                        {currentInstruction.axis && (
-                          <>
-                            <Line
-                              points={[
-                                currentInstruction.axis === 'y' ? 0 : (currentInstruction.cutValue * SCALE),
-                                currentInstruction.axis === 'y' ? (currentInstruction.cutValue * SCALE) : 0,
-                                currentInstruction.axis === 'y' ? (sW * SCALE) : (currentInstruction.cutValue * SCALE),
-                                currentInstruction.axis === 'y' ? (currentInstruction.cutValue * SCALE) : (sH * SCALE)
-                              ]}
-                              stroke="red"
-                              strokeWidth={3}
-                              dash={[10, 5]}
-                            />
-                          </>
-                        )}
-                      </Layer>
-                    </Stage>
-                  </div>
-                </div>
-
-                {/* Step Description Footer */}
-                {result.steps && (
-                  <div style={{ padding: '10px', backgroundColor: theme.panelBg, borderTop: `1px solid ${theme.panelBorder}`, textAlign: 'center', fontSize: '16px' }}>
-                    {currentInstruction.description}
-                  </div>
-                )}
-
+          {message && (
+            <div role="alert" style={{ padding: '10px', marginBottom: '8px', borderRadius: '4px', backgroundColor: '#f8d7da', color: '#842029' }}>{message}</div>
+          )}
+          {optimizationResult.length === 0 ? (
+            <div style={{ margin: 'auto', textAlign: 'center', color: theme.textMuted, padding: '20px' }}>
+              <p>Parçaları elle ekleyin veya ölçü listesinin resmini seçin.</p>
+              <p>Tabaka önce enlere göre boydan boya bantlara, sonra bantlar boylara kesilir.</p>
+            </div>
+          ) : (
+            <>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', flexShrink: 0 }}>
+                {optimizationResult.map((r, i) => (
+                  <button
+                    key={i}
+                    aria-pressed={i === activeSheet}
+                    onClick={() => setActiveSheet(i)}
+                    style={{ ...styles.button, padding: '8px 12px', backgroundColor: i === activeSheet ? '#007bff' : '#6c757d' }}
+                  >
+                    Tabaka {i + 1} ({r.layout.length} parça)
+                  </button>
+                ))}
               </div>
-            );
-          })}
+              <CutSheet result={optimizationResult[activeSheet]} theme={theme} styles={styles} isMobile={isMobile} />
+            </>
+          )}
         </div>
 
         {/* RIGHT PANEL: COLLAPSIBLE HISTORY */}
@@ -696,6 +642,9 @@ const App = () => {
         </div>
 
       </div>
+      {photo && (
+        <PhotoImport file={photo} theme={theme} styles={styles} isMobile={isMobile} onClose={() => setPhoto(null)} onAccept={handlePhotoAccept} />
+      )}
     </div>
   );
 };

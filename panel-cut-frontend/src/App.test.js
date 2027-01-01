@@ -1,8 +1,33 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 
-test('renders learn react link', () => {
+jest.mock('./CutSheet', () => ({ result }) => <div>fire {result.wastePercent}</div>);
+jest.mock('./ocr', () => ({ readPhoto: jest.fn() }));
+
+const reply = (body, ok = true) => Promise.resolve({
+  ok, json: () => Promise.resolve(body), text: () => Promise.resolve(String(body)),
+});
+
+const addPart = () => {
+  fireEvent.change(screen.getByLabelText('Parça eni'), { target: { value: '600' } });
+  fireEvent.change(screen.getByLabelText('Parça boyu'), { target: { value: '720' } });
+  fireEvent.click(screen.getByText('Ekle'));
+};
+
+test('parça eklenir, hesaplanır ve tabaka gösterilir', async () => {
+  global.fetch = jest.fn((url) => reply(url.endsWith('calculate') ? [{ wastePercent: 12, layout: [], strips: [], steps: [] }] : []));
   render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+  addPart();
+  fireEvent.click(screen.getByText('Hesapla ve Çiz'));
+  expect(await screen.findByText('fire 12')).toBeInTheDocument();
+  const body = JSON.parse(fetch.mock.calls.find(([u]) => u.endsWith('calculate'))[1].body);
+  expect(body.parts).toEqual([{ id: 0, width: 600, height: 720, count: 1 }]);
+});
+
+test('sunucunun hata açıklaması gösterilir', async () => {
+  global.fetch = jest.fn((url) => (url.endsWith('calculate') ? reply('Tabakaya sığmayan parça var', false) : reply([])));
+  render(<App />);
+  addPart();
+  fireEvent.click(screen.getByText('Hesapla ve Çiz'));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('sığmayan'));
 });

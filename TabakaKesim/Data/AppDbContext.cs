@@ -9,7 +9,7 @@ namespace TabakaKesim.Data
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
-            optionsBuilder.UseSqlite("Data Source=history.db");
+            optionsBuilder.UseSqlite($"Data Source={Environment.GetEnvironmentVariable("HISTORY_DB") ?? "history.db"}");
         }
     }
 }

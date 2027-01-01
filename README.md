@@ -1,33 +1,47 @@
-# TabakaKesim
+# TabakaKesim (Kesimci)
 
-**TabakaKesim**, verilen ölçülere göre **tabaka kesim işlemini adım adım hesaplayan ve kullanıcıya gösteren** web tabanlı bir uygulamadır. Kullanıcı dostu arayüzü ile kesim planlarını hızlıca oluşturup sonuçları görsel ve sayısal olarak sunar.
+Verilen parça ölçülerini tabakaya en az fireyle yerleştirir ve kesimi adım adım gösterir.
 
----
+## Kesim mantığı
 
-## 🧩 Özellikler
+Yatar daire ve CNC ebatlama sırasını izler. Her kesim levhanın bir ucundan öbür ucuna kadar gider.
 
-- 📏 Kullanıcıdan ölçü alma (örneğin uzunluk, genişlik, adet vb.)
-- 🔢 Tabaka kesim hesaplamalarını otomatik yapma
-- 🧮 Adım adım kesim planını gösterme
-- 🌐 Web tabanlı, tarayıcı üzerinde çalışır
+1. **En:** Tabaka, parçaların enine göre boydan boya bantlara ayrılır (örneğin 600 mm).
+2. **Boy:** Her bant, parçaların boyuna göre enlemesine kesilir.
 
----
+Testere payı her kesimde düşülür. Bantlar tabakanın uzun kenarı boyunca gider. İki seçenek fireyi azaltabilir:
 
-## 🚀 Teknolojiler
+- **Parçalar döndürülebilir:** Desensiz malzemede en ile boy yer değiştirebilir.
+- **Bant artığından dar parça da çıkar:** Bandın ucunda kalan yere daha dar parçalar konur. Bu parçalar için bir kesim daha gerekir.
 
-Bu proje aşağıdaki teknolojiler ile geliştirilmiştir:
+## Resimden ölçü okuma
 
-- **Frontend:** HTML, CSS, JavaScript  
-- **Backend:** C# / .NET (varsa)  
-- **Web:** Web tabanlı kullanıcı arayüzü  
+"Resimden ölçü oku" ile ölçü listesinin fotoğrafı seçilir. Okuma tarayıcıda yapılır, resim hiçbir yere gönderilmez. Bulunan ölçüler hesaba girmeden önce düzeltilebilir bir listede gösterilir. Net okunamayan satırlar sarı çerçevelidir.
 
-(*Projedeki dil dağılımına göre yukarıdaki bölümü düzenleyebilirsin. Repo dil bilgisi: JavaScript %55, C# %36, HTML %6, CSS %2*.) :contentReference[oaicite:0]{index=0}
+`600x720 2 adet`, `2 adet 600x720`, `60 x 72,5 = 2` gibi satırları ve `En / Boy / Adet` başlıklı tabloları tanır. Basılı yazıda iyi çalışır, el yazısında hata yapabilir.
 
----
+## Çalıştırma
 
-## 🛠 Kurulum & Çalıştırma
+.NET 9 SDK gerekir.
 
-1. Depoyu klonla:
+```bash
+cd TabakaKesim
+dotnet run --urls http://localhost:5000
+```
 
-   ```bash
-   git clone https://github.com/SsSalih/TabakaKesim.git
+Arayüzü değiştirince (Node.js gerekir): `bash deploy/arayuzu-derle.sh`
+
+## Test
+
+```bash
+dotnet test TabakaKesim.Tests
+cd panel-cut-frontend && npm ci && npm test
+```
+
+## Sunucuya yükleme
+
+Sunucuda Docker ve Tailscale kurulu olmalı. Site yalnızca Tailscale ağından açılır (kapı 4300).
+
+```bash
+HOST=kullanici@sunucu bash deploy/sunucuya-yukle.sh
+```

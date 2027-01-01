@@ -37,8 +37,11 @@ app.UseCors("AllowReactApp");
 
 app.UseStaticFiles();
 app.MapControllers();
+app.MapGet("/api/health", () => "ok");
 app.MapFallbackToFile("index.html");
 
+// Masaüstünde çift tıklayınca tarayıcı açılsın; sunucuda gerek yok
+if (OperatingSystem.IsWindows() && !app.Environment.IsDevelopment())
 app.Lifetime.ApplicationStarted.Register(() =>
 {
     try
@@ -52,5 +55,3 @@ app.Lifetime.ApplicationStarted.Register(() =>
 });
 
 app.Run();
-
-

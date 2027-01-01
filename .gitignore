@@ -13,3 +13,9 @@ obj/
 # OS generated files
 Thumbs.db
 .DS_Store
+
+# Yerel kayıtlar
+history.db*
+
+# Masaüstündeki eski sürümün yedeği
+yedek-*.zip
