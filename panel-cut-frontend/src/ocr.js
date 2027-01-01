@@ -46,7 +46,7 @@ function turn({ gray, w, h }) {
 
 async function readHandwriting(bitmap, onProgress) {
   const net = await getNet();
-  const { ctx, w, h } = draw(bitmap, 2000);
+  const { ctx, w, h } = draw(bitmap, 1600);
   const px = ctx.getImageData(0, 0, w, h).data;
   const gray = new Uint8ClampedArray(w * h);
   for (let i = 0; i < gray.length; i++) gray[i] = 0.3 * px[i * 4] + 0.59 * px[i * 4 + 1] + 0.11 * px[i * 4 + 2];

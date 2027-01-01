@@ -2,6 +2,7 @@
 
 python egit.py <mnist klasörü> <dakika>   (gerekli: torch numpy pillow opencv-python-headless)
 MNIST klasöründe mnist.npz ve mnistt.npz (x, y) bulunmalı.
+GERCEK_SATIRLAR=dosya.npz verilirse gerçek satır kesitleri de kullanılır.
 """
 import json, os, struct, sys, time
 import numpy as np
@@ -72,6 +73,7 @@ if __name__ == '__main__':
     root, minutes = sys.argv[1], float(sys.argv[2]); dev = 'cuda' if torch.cuda.is_available() else 'cpu'
     torch.manual_seed(1); net = Net().to(dev); print(dev, sum(p.numel() for p in net.parameters()), flush=True)
     dl = iter(DataLoader(Data(f'{root}/mnist.npz', int(time.time()), 64), None, num_workers=8, persistent_workers=True, prefetch_factor=8))
+    os.environ.pop('GERCEK_SATIRLAR', None)  # sınav satırlarına eğitim kesiti karışmasın
     tg = iter(Data(f'{root}/mnistt.npz', 7, 64)); test = [next(tg) for _ in range(24)]
     if len(sys.argv) > 3: net.load_state_dict(torch.load(sys.argv[3], map_location=dev))
     peak = 3e-3 if len(sys.argv) <= 3 else 1e-3

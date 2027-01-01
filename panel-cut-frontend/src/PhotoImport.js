@@ -41,11 +41,16 @@ const PhotoImport = ({ file, onClose, onAccept }) => {
   const factor = unit === 'cm' ? 10 : 1;
   const ready = rows && rows.length > 0
     && rows.every((r) => Number(r.en) > 0 && Number(r.boy) > 0 && Number(r.adet) >= 1 && Number.isInteger(Number(r.adet)));
-  const accept = () => onAccept(rows.map((r) => ({
-    width: Math.round(Number(r.en) * factor * 10) / 10,
-    height: Math.round(Number(r.boy) * factor * 10) / 10,
-    count: Number(r.adet),
-  })));
+  // Okuyucunun emin olamadığı satırlar: sayı dolu gelir, satır sarı kalır
+  const unsure = (rows || []).map((r, i) => (r.emin ? 0 : i + 1)).filter(Boolean);
+  const accept = () => {
+    if (unsure.length && !window.confirm(`${unsure.length} sarı satır net okunamadı (${unsure.join(', ')}. satır). Resimle karşılaştırdınız mı? Yine de eklensin mi?`)) return;
+    onAccept(rows.map((r) => ({
+      width: Math.round(Number(r.en) * factor * 10) / 10,
+      height: Math.round(Number(r.boy) * factor * 10) / 10,
+      count: Number(r.adet),
+    })));
+  };
 
   return (
     <Sheet title="Resimden ölçü oku" wide onClose={onClose}>
@@ -66,6 +71,11 @@ const PhotoImport = ({ file, onClose, onAccept }) => {
                   ? `${rows.length} ölçü bulundu. Kesmeden önce resimle tek tek karşılaştırın, yanlış varsa düzeltin.`
                   : 'Ölçü bulunamadı. Daha yakından ve net çekilmiş bir resim deneyin veya elle ekleyin.'}
               </p>
+              {unsure.length > 0 && (
+                <p role="status" className="warn">
+                  <strong>{unsure.length} satır net okunamadı ({unsure.join(', ')}. satır).</strong> Sarı satırlardaki sayılar tahmindir, resimle karşılaştırıp düzeltin.
+                </p>
+              )}
               <div className="photo-tools">
                 <div className="segment" role="group" aria-label="Birim">
                   {['mm', 'cm'].map((u) => <button key={u} type="button" aria-pressed={unit === u} onClick={() => setUnit(u)}>{u}</button>)}
@@ -81,7 +91,6 @@ const PhotoImport = ({ file, onClose, onAccept }) => {
                   <button type="button" className="icon-btn danger" aria-label="Satırı sil" onClick={() => setRows(rows.filter((x) => x.key !== r.key))}><Icon name="trash" /></button>
                 </div>
               ))}
-              {rows.some((r) => !r.emin) && <p className="warn">Sarı satırlar net okunamadı, özellikle kontrol edin.</p>}
               <button type="button" className="link" onClick={addRow}>+ Satır ekle</button>
               <button type="button" className="btn primary" onClick={accept} disabled={!ready}>Listeye ekle ve hesapla</button>
               <details>

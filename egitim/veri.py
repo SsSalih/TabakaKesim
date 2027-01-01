@@ -100,6 +100,12 @@ class Gen:
         own = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ornekler.npz'))
         self.own = [{}, {}, {}]
         for k in own.files: self.own['bc'.find(k[2]) + 1].setdefault(k[0], []).append(own[k])
+        # İsteğe bağlı: gerçek fotoğraflardan etiketli satır kesitleri (müşteri listesi olabilir, depoya konmaz)
+        self.real = []
+        path = os.environ.get('GERCEK_SATIRLAR')
+        if path:
+            d = np.load(path, allow_pickle=False)
+            self.real = [(d[f'i{k}'], str(t)) for k, t in enumerate(d['etiket'])]
         names = 'arial calibri times consola verdana comic comicbd segoepr segoeprb segoesc segoescb Inkfree lucon'.split()
         self.fonts = [ImageFont.truetype(f'C:/Windows/Fonts/{n}.ttf', 64) for n in names]
         self.hand = self.fonts[5:12]
@@ -195,7 +201,8 @@ class Gen:
         if u < .42: return f'{a} {b} {c}'
         if u < .47: return f'{a}x{b}={c}#'
         if u < .50: return f'#{a}x{b}={c}'
-        if u < .56: return f'#{a}x{b}={c}'
+        if u < .62: return f'{a}x{b}={c}' + '#' * r.integers(1, 3)
+        if u < .68: return f'#{a}x{b}={c}'
         return f'{a}x{b}={c}'
 
     def word(self, h, thick, style):
@@ -207,6 +214,12 @@ class Gen:
                 if r.random() < .5: cv2.ellipse(g, c, (int(w * r.uniform(.1, .6)) + 1, int(h * r.uniform(.05, .4)) + 1), r.uniform(0, 180), 0, 360, v, int(r.choice([-1, 2, 5, 9])))
                 else: cv2.fillPoly(g, [(r.random((4, 2)) * [w, h]).astype(np.int32)], v)
             return trim(g)
+        if r.random() < .35:  # el yazısı sözcük: soldan sağa giden dalgalı çizgi
+            n = int(r.integers(5, 16)); x = np.cumsum(r.uniform(-.25, 1, n)); y = np.where(np.arange(n) % 2, r.uniform(.3, .6, n), r.uniform(.8, 1, n)) - (r.random(n) < .2) * .5
+            w = h * n * r.uniform(.12, .28); p = np.stack([(x - x.min()) / (np.ptp(x) + 1e-3), y], 1)
+            paths = [('~', p)]
+            if r.random() < .5: paths.append(('-', [(0, 0), (.02, 1)]))  # baş harfin dik çizgisi
+            return trim(strokes(r, paths, h, w, thick, .01))
         if r.random() < .25:  # karalama
             p = np.cumsum(r.normal(0, .3, (r.integers(4, 12), 2)) + [.08, 0], 0); p = (p - p.min(0)) / (np.ptp(p, 0) + 1e-3)
             return trim(strokes(r, [('~' if r.random() < .7 else '-', p)], h, h * r.uniform(.5, 3), thick))
@@ -285,8 +298,27 @@ class Gen:
         ink = normalize(np.clip(ink, 0, 1))
         return ink * np.float32(r.uniform(.4, 1)) if r.random() < .2 else ink  # yanda koyu leke varsa yazı soluk kalır
 
+    def augment(self, im):
+        """Gerçek kesiti biraz büyütür, kaydırır, soldurur."""
+        r = self.r; h, w = im.shape; f = r.uniform(.72, 1.18); g = f * r.uniform(.85, 1.15)
+        W = max(24, int(w * g)); sh = r.normal(0, .1)
+        M = np.array([[g, sh, -sh * H / 2], [r.normal(0, .012), f, H / 2 * (1 - f) + r.normal(0, 1.8)]], np.float32)
+        a = cv2.warpAffine(im.astype(np.float32) / 255, M, (W, H), flags=cv2.INTER_AREA if f < 1 else cv2.INTER_CUBIC)
+        n = W // 24 + 2  # hafif dalgalanma
+        dx, dy = (cv2.resize(r.normal(0, .9, (3, n)).astype(np.float32), (W, H), interpolation=cv2.INTER_CUBIC) for _ in 'xy')
+        yy, xx = np.mgrid[:H, :W].astype(np.float32); a = cv2.remap(a, xx + dx, yy + dy, cv2.INTER_LINEAR)
+        u = r.random()
+        if u < .3: a = cv2.GaussianBlur(a, (0, 0), r.uniform(.3, 1.1))
+        elif u < .45: a = cv2.dilate(a, np.ones((2, 2)))
+        a = np.clip(a, 0, 1) ** r.uniform(.65, 1.5) + r.normal(0, r.uniform(0, .05), a.shape)
+        return (normalize(np.clip(a, 0, 1)) * np.float32(r.uniform(.5, 1) if r.random() < .3 else 1)).astype(np.float32)
+
     def sample(self):
         while True:
+            if self.real and self.r.random() < .2:
+                im, t = self.real[self.r.integers(len(self.real))]; im = self.augment(im)
+                if im.shape[1] <= 720: return im, t
+                continue
             t = self.label(); im = self.render(t)
             if im.shape[1] <= 720: return im, t
 

@@ -33,6 +33,8 @@ python egitim/egit.py mnist 25
 cp mnist/rakam.bin panel-cut-frontend/public/model/
 ```
 
+Gerçek listelerden etiketli satır kesitleri varsa `GERCEK_SATIRLAR=egitim/gercek.npz` ile eğitime katılır. Bu dosya müşteri yazısı içerdiği için depoya konmaz. Yeni eğitimi var olan ağdan sürdürmek için sona `mnist/net.pt` eklenir.
+
 ## Excel'den kesim listesi
 
 "Excel'den ekle" ile Mobilya Tasarım uygulamasının dışa aktardığı kesim listesi (`.csv` veya Excel'de kaydedilmiş `.xlsx`) okunur. Modüllere dağılmış aynı parçalar toplanır. Her malzeme ayrı tabakalardan kesilir. Cam, ayna ve tezgah seçilmeden gelir. "Boy" ve "En" başlıklı başka tablolar da okunabilir.

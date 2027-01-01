@@ -138,7 +138,7 @@ const NODES = (() => {
 })();
 
 /** Düzene uyan en olası okumayı bulur. */
-export function decode(steps, chars) {
+export function decode(steps, chars, maxDigits = 4) {
   const nodes = NODES, n = nodes.length;
   const sym = nodes.map((d) => chars.indexOf(d.c) + 1);
   // Her düğüm için iki puan: son dilim karakterin kendisi (on) ya da boş (off)
@@ -151,6 +151,7 @@ export function decode(steps, chars) {
     const on2 = new Float64Array(n).fill(-Infinity), off2 = new Float64Array(n).fill(-Infinity);
     const onText2 = new Array(n).fill(''), offText2 = new Array(n).fill('');
     for (let i = 0; i < n; i++) {
+      if (maxDigits < 4 && nodes[i].state.endsWith('4')) continue;
       const stay = on[i] > off[i];
       off2[i] = (stay ? on[i] : off[i]) + row[0];
       offText2[i] = stay ? onText[i] : offText[i];
@@ -260,17 +261,20 @@ export function findLines(ink, w, h) {
   const lines = [];
   for (const threshold of [0.22, 0.32, 0.14, 0.45]) {
     const { found, labels } = components(ink, w, h, threshold);
-    const marks = found
+    const marks = repair(found, labels, ink, w)
       .filter((c) => c.h >= 9 && c.h <= h * 0.15 && c.w <= c.h * 6 && c.n >= 12)
       .sort((a, b) => a.x0 - b.x0);
     if (marks.length > 6000) continue;
     const chains = chainMarks(marks);
     const owner = new Int32Array(found.length + 1); // leke -> satır
-    chains.forEach((chain, c) => { if (chain.length > 2) chain.forEach((m) => { owner[m.id] = c + 1; }); });
+    chains.forEach((chain, c) => { if (chain.length > 2) chain.forEach((m) => m.ids.forEach((id) => { owner[id] = c + 1; })); });
     chains.forEach((chain, c) => {
       const line = describe(chain);
       if (!line) return;
-      const crop = (l) => ({ ...l, ...cropLine(ink, w, h, l, labels, owner, c + 1) });
+      const crop = (l) => {
+        const cut = (size) => cropLine(ink, w, h, { ...l, size }, labels, owner, c + 1);
+        return { ...l, ...cut(l.size), zoom: (k) => ({ ...l, ...cut(l.size * k) }) };
+      };
       // Satır başına yapışan tel, kenar çizgisi gibi lekeleri atan başka haller
       const cuts = chain.map((m, i) => i).filter((i) => i > 0 && i < chain.length - 2 && chain[i].x0 - chain[i - 1].x1 > 1.1 * line.size);
       const others = cuts.slice(0, 3).map((i) => describe(chain.slice(i))).filter(Boolean);
@@ -278,6 +282,56 @@ export function findLines(ink, w, h) {
     });
   }
   return lines;
+}
+
+/** Üst üste değen iki satırın rakamlarını ayırır, kopuk çizilmiş rakamın parçalarını birleştirir. */
+function repair(found, labels, ink, w) {
+  const usual = found.filter((c) => c.h >= 9 && c.n >= 12).map((c) => c.h);
+  if (!usual.length) return [];
+  const size = quantile(usual, 0.5);
+  for (const c of [...found]) {
+    if (c.h < 1.7 * size || c.h > 2.8 * size || c.w > 1.8 * size || c.w < 0.75 * size || c.n < 30) continue;
+    // En az mürekkepli yatay hat
+    let cut = 0, least = Infinity;
+    for (let y = Math.round(c.y0 + 0.35 * c.h); y <= c.y0 + 0.65 * c.h; y++) {
+      let sum = 0;
+      for (let x = c.x0; x <= c.x1; x++) if (labels[y * w + x] === c.id) sum += ink[y * w + x];
+      if (sum < least) { least = sum; cut = y; }
+    }
+    const part = (from, to, id) => {
+      let x0 = w, x1 = 0, n = 0;
+      for (let y = from; y <= to; y++) {
+        for (let x = c.x0; x <= c.x1; x++) {
+          if (labels[y * w + x] !== c.id) continue;
+          labels[y * w + x] = id;
+          n++;
+          x0 = Math.min(x0, x);
+          x1 = Math.max(x1, x);
+        }
+      }
+      return { id, x0, x1, y0: from, y1: to, n, h: to - from + 1, w: x1 - x0 + 1, cy: (from + to) / 2 };
+    };
+    const low = part(cut, c.y1, found.length + 1);
+    if (low.n < 12) continue;
+    found.push(low);
+    Object.assign(c, part(c.y0, cut - 1, c.id));
+  }
+  const pieces = found.filter((c) => c.n >= 8 && c.h >= 3).map((c) => ({ ...c, ids: [c.id] })).sort((a, b) => a.x0 - b.x0);
+  for (let i = 0; i < pieces.length; i++) {
+    for (let j = i + 1; j < pieces.length && pieces[i]; j++) {
+      const a = pieces[i], b = pieces[j];
+      if (!b) continue;
+      if (b.x0 > a.x1) break;
+      const y0 = Math.min(a.y0, b.y0), y1 = Math.max(a.y1, b.y1);
+      const gap = Math.max(a.y0, b.y0) - Math.min(a.y1, b.y1);
+      const shared = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1;
+      if (gap < 0 || gap > 0.2 * size || y1 - y0 + 1 > 1.25 * size || shared < 0.5 * Math.min(a.w, b.w)) continue;
+      const x0 = Math.min(a.x0, b.x0), x1 = Math.max(a.x1, b.x1);
+      pieces[i] = { ids: [...a.ids, ...b.ids], x0, x1, y0, y1, n: a.n + b.n, h: y1 - y0 + 1, w: x1 - x0 + 1, cy: (y0 + y1) / 2 };
+      pieces[j] = null;
+    }
+  }
+  return pieces.filter(Boolean);
 }
 
 /** Lekeleri soldan sağa zincirler. Küçük işaretler (virgül, nokta) zinciri koparmasın diye parçalar yinelenerek birleşir. */
@@ -304,7 +358,7 @@ function chainMarks(marks) {
         const gap = Math.max(0, b.head.x0 - a.tail.x1) / big, step = Math.abs(a.tail.cy - b.head.cy) / big;
         if (gap > 4.5 || ratio > 2.3 || b.head.x1 <= a.tail.x1) continue;
         if (step > 0.55 + 0.25 * Math.min(gap, 2.5)) continue; // boşluk büyükse kayma da büyük olabilir
-        const cost = gap + 2.5 * step + 2 * Math.log(ratio);
+        const cost = gap + 5 * step * step + 2 * Math.log(ratio); // kare: alt satıra atlamak pahalı olsun
         if (!right[i] || cost < right[i].cost) right[i] = { to: j, cost };
         if (!left[j] || cost < left[j].cost) left[j] = { to: i, cost };
       }
@@ -386,11 +440,11 @@ export async function readLines(net, gray, w, h, onProgress = () => {}) {
   // Eşik sırası korunur: önce en temiz sonuç veren eşikler okunur
   const lines = findLines(ink, w, h).slice(0, 400);
   const found = [];
-  const read = (line) => {
-    if (line.width > 1100) return null;
-    const r = decode(runNet(net, line.pixels, line.width), net.chars);
-    return r && r.en >= 3 && r.boy >= 3 && r.loss < 6 && r.doubt < 1.2 ? { ...r, line } : null;
+  const accept = (line, steps, digits) => {
+    const r = decode(steps, net.chars, digits);
+    return r && r.en >= 3 && r.boy >= 3 && r.loss < 6 && r.doubt < 1.2 ? { ...r, line, steps } : null;
   };
+  const read = (line) => (line.width > 1100 ? null : accept(line, runNet(net, line.pixels, line.width)));
   for (let i = 0; i < lines.length; i++) {
     // Aynı satır iki kez net ve aynı okunduysa üçüncüye gerek yok
     const same = found.filter((r) => cost(r) < 0.6 && sameLine(r.line, lines[i]));
@@ -406,8 +460,27 @@ export async function readLines(net, gray, w, h, onProgress = () => {}) {
       await new Promise((done) => setTimeout(done)); // ekran donmasın
     }
   }
-  return mergeReads(found);
+  // Liste santimetreyse 4 haneli ölçü olamaz: 75,4'ün virgülü 1 sanılmıştır (7514)
+  const small = found.filter((r) => Math.max(r.en, r.boy) <= 300).length;
+  const cm = small > found.length / 2;
+  const rows = mergeReads(!cm ? found : found.map((r) => {
+    if (Math.max(r.en, r.boy) < 1000) return r;
+    const again = accept(r.line, r.steps, 3);
+    return again ? { ...again, forced: true } : { ...r, forced: true };
+  }));
+  // Son denetim: net görünen satırı başka büyütmelerle de oku, sonuç değişiyorsa emin değiliz
+  for (const r of rows) {
+    for (const k of ZOOMS) {
+      if (!r.emin) break;
+      const again = read(r.line.zoom(k));
+      if (!again || key(again) !== key(r)) r.emin = false;
+      await new Promise((done) => setTimeout(done));
+    }
+  }
+  return rows;
 }
+
+const ZOOMS = [0.85, 1.2, 1.4];
 
 const cost = (r) => r.loss + r.doubt * r.text.length + (r.hasCount ? 0 : 3);
 
@@ -435,9 +508,9 @@ export function mergeReads(found) {
       for (const r of group) votes.set(key(r), (votes.get(key(r)) || 0) + Math.exp(-cost(r) / 2) * (r.text.length / widest) ** 2);
       const winner = [...votes].sort((a, b) => b[1] - a[1])[0][0];
       const best = group.find((r) => key(r) === winner);
-      // Yanlış kesim pahalı: ancak net okunduysa ve bütün okumalar tutuyorsa emin ol
-      const agree = group.every((r) => key(r) === winner || cost(r) > 4);
-      return { ...best, emin: cost(best) < 0.6 && agree, kaynak: best.text.replace(/#/g, '…') };
+      // Yanlış kesim pahalı: ancak net okunduysa ve en az iki okuma, hiç itirazsız tutuyorsa emin ol
+      const agree = group.length > 1 && group.every((r) => key(r) === winner || cost(r) > 4);
+      return { ...best, emin: cost(best) < 0.6 && agree && !group.some((r) => r.forced) && Math.max(best.en, best.boy) <= 3000, kaynak: best.text.replace(/#/g, '…') };
     })
     .sort((a, b) => a.line.my - b.line.my);
 }
