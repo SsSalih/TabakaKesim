@@ -13,6 +13,10 @@ jobs:
   dene:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        deneme: [dene, guncelleme]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,9 +50,9 @@ jobs:
           cores: 4
           ram-size: 4096M
           disable-animations: true
-          script: bash android/test/calistir.sh
+          script: bash android/test/calistir.sh ${{ matrix.deneme }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ekran
+          name: ekran-${{ matrix.deneme }}
           path: ekran
