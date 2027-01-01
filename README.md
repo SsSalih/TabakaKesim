@@ -45,3 +45,5 @@ Sunucuda Docker ve Tailscale kurulu olmalı. Site yalnızca Tailscale ağından 
 ```bash
 HOST=kullanici@sunucu bash deploy/sunucuya-yukle.sh
 ```
+
+Windows paketini sitedeki `/indir/Kesimci-Windows.zip` adresine koymak için: `HOST=kullanici@sunucu bash deploy/windows-paketi.sh`
