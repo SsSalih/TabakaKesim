@@ -43,6 +43,17 @@ const App = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  // Android uygulamasında geri tuşu önce açık pencereyi kapatır
+  useEffect(() => {
+    window.geriTusu = () => {
+      if (!photo && !excel) return false;
+      setPhoto(null);
+      setExcel(null);
+      return true;
+    };
+    return () => { delete window.geriTusu; };
+  }, [photo, excel]);
+
   // --- HISTORY LOGIC ---
   useEffect(() => {
     fetchHistory();

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- panel-cut-frontend/public/logo.svg ile aynı çizim -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.14" android:scaleY="0.14" android:translateX="15.22" android:translateY="15.22">
+        <path android:fillColor="#4ADE80" android:pathData="M72,72h212v104h-212z" />
+        <path android:fillColor="#4ADE80" android:pathData="M296,72h144v104h-144z" />
+        <path android:fillColor="#4ADE80" android:pathData="M72,188h132v104h-132z" />
+        <path android:fillColor="#F2C879" android:pathData="M216,188h224v104h-224z" />
+        <path android:fillColor="#F2C879" android:pathData="M72,304h368v136h-368z" />
+        <path android:fillColor="#F8FAFC" android:strokeColor="#12304A" android:strokeWidth="10" android:strokeLineJoin="round" android:pathData="M462.5 360.0L478.9 387.4L457.5 391.7L464.6 422.8L442.9 420.2L440.1 452.0L420.2 442.9L407.7 472.3L391.7 457.5L370.7 481.5L360.0 462.5L332.6 478.9L328.3 457.5L297.2 464.6L299.8 442.9L268.0 440.1L277.1 420.2L247.7 407.7L262.5 391.7L238.5 370.7L257.5 360.0L241.1 332.6L262.5 328.3L255.4 297.2L277.1 299.8L279.9 268.0L299.8 277.1L312.3 247.7L328.3 262.5L349.3 238.5L360.0 257.5L387.4 241.1L391.7 262.5L422.8 255.4L420.2 277.1L452.0 279.9L442.9 299.8L472.3 312.3L457.5 328.3L481.5 349.3Z" />
+        <path android:fillColor="#E5383B" android:pathData="M323,360a37,37 0 1,0 74,0a37,37 0 1,0 -74,0z" />
+    </group>
+</vector>

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.AspNetCore.StaticFiles;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -35,10 +36,19 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors("AllowReactApp");
 
-app.UseStaticFiles();
+// Adında sürüm olan dosyalar dışında her şey sunucuya sorulur; böylece telefon eski sayfada kalmaz
+var types = new FileExtensionContentTypeProvider();
+types.Mappings[".apk"] = "application/vnd.android.package-archive";
+var files = new StaticFileOptions
+{
+    ContentTypeProvider = types,
+    OnPrepareResponse = c => c.Context.Response.Headers.CacheControl =
+        c.Context.Request.Path.StartsWithSegments("/static") ? "public, max-age=31536000, immutable" : "no-cache"
+};
+app.UseStaticFiles(files);
 app.MapControllers();
 app.MapGet("/api/health", () => "ok");
-app.MapFallbackToFile("index.html");
+app.MapFallbackToFile("index.html", files);
 
 // Masaüstünde çift tıklayınca tarayıcı açılsın; sunucuda gerek yok
 if (OperatingSystem.IsWindows() && !app.Environment.IsDevelopment())
