@@ -41,10 +41,28 @@ def dokun(yazi, **k):
     adb('shell', 'input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2))
     time.sleep(2)
 
+def var(yazi, sure):
+    son = time.time() + sure
+    while time.time() < son:
+        if any(yazi in t for t, _ in dugumler()): return True
+        time.sleep(1)
+    return False
+
+def dosyaSec():
+    if not var('liste.csv', 8):
+        dokun('Show roots')
+        dokun('Downloads')
+    for _ in range(5):  # yavaş emülatör ilk dokunuşu kaçırabiliyor
+        dokun('liste.csv')
+        if var('6 parçayı ekle', 10): return
+    ekran('hata')
+    sys.exit('HATA: seçilen dosya okunmadı')
+
 def ac():
     adb('shell', 'am', 'force-stop', 'com.kesimci.app')
     adb('shell', 'am', 'start', '-n', 'com.kesimci.app/.AnaEkran')
 
+adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1')
 adb('logcat', '-c')
 adb('push', 'android/test/liste.csv', '/sdcard/Download/liste.csv')
 ac()
@@ -52,13 +70,9 @@ bul('Tabaka & Parça', sure=120)
 ekran('1-acilis')
 
 dokun('kesim listesi ekle', kaydir=True)
-time.sleep(3)
+var('liste.csv', 10)
 ekran('2-dosya-secici')
-if not any('liste.csv' in t for t, _ in dugumler()):
-    dokun('Show roots')
-    dokun('Downloads')
-dokun('liste.csv')
-bul('6 parçayı ekle')
+dosyaSec()
 ekran('3-liste-okundu')
 
 # Geri tuşu uygulamadan çıkarmaz, pencereyi kapatır
@@ -66,7 +80,7 @@ adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
 time.sleep(2)
 assert not any('6 parçayı ekle' in t for t, _ in dugumler()), 'geri tuşu pencereyi kapatmadı'
 dokun('kesim listesi ekle')
-dokun('liste.csv')
+dosyaSec()
 dokun('6 parçayı ekle', kaydir=True)
 bul('Adım 1 /', kaydir=True)
 ekran('4-kesim-plani')
