@@ -27,7 +27,8 @@ def kapat():
     bekle(kapandi, 'uygulama kapanmadı', 60)
 
 def biri(*s):
-    return next((x for x in s if yazi(x)), None)
+    var = {t for t, _, _ in dugumler()}  # birebir: "Settings" cümle içinde de geçiyor
+    return next((x for x in s if x in var), None)
 
 def dokun_biri(*s):
     dokun(bekle(lambda: biri(*s), f'{s} görünmedi'))

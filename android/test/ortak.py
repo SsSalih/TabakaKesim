@@ -22,7 +22,10 @@ def hata(ne):
     print('\n'.join(t for t, _, _ in dugumler() if t))
     print(adb('logcat', '-d', '-s', 'Kesimci').decode(errors='replace'))
     open('ekran/gunluk.txt', 'wb').write(adb('logcat', '-b', 'all', '-d'))
-    sys.exit('HATA: ' + ne)
+    print('HATA: ' + ne)
+    # Emülatördeki Google Play Hizmetleri yeniden başlarken açık uygulamaları da kapatıyor; calistir.sh bunda bir kez yineler
+    olay = adb('logcat', '-b', 'events', '-d').decode(errors='replace')
+    sys.exit(75 if re.search(r'am_kill.*' + re.escape(PAKET) + r'.*dying proc com\.google\.android\.gms', olay) else 1)
 
 def cokme():
     kayit = adb('logcat', '-d', '-s', 'AndroidRuntime:E').decode(errors='replace')
