@@ -20,9 +20,11 @@ def isi_calistir():
 def kapat():
     """Ana ekrana döner, arka plandaki uygulamayı Android'in yaptığı gibi bellekten atar."""
     adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
-    time.sleep(3)
-    adb('shell', 'am', 'kill', PAKET)
-    bekle(lambda: not adb('shell', 'pidof', PAKET).strip(), 'uygulama kapanmadı')
+    def kapandi():
+        adb('shell', 'am', 'kill', PAKET)  # yeni arka plana geçmişse Android bunu yok sayabiliyor
+        time.sleep(1)
+        return not adb('shell', 'pidof', PAKET).strip()
+    bekle(kapandi, 'uygulama kapanmadı', 60)
 
 def biri(*s):
     return next((x for x in s if yazi(x)), None)
