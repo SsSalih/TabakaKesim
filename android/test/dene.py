@@ -30,6 +30,8 @@ def bekle(is_, ne, sure=40):
         except (OSError, websocket.WebSocketException, KeyError, IndexError):
             s = None
         if s: return s
+        b = yazi("isn't responding") and yazi('Wait')  # emülatörün kendi uygulamaları
+        if b and not yazi("Kesimci isn't responding"): tikla((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
         if time.time() > son: hata(ne)
         time.sleep(0.7)
 
