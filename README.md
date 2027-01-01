@@ -24,6 +24,10 @@ Testere payı her kesimde düşülür. Bantlar tabakanın uzun kenarı boyunca g
 
 `600x720 2 adet`, `2 adet 600x720`, `60 x 72,5 = 2` gibi satırları ve `En / Boy / Adet` başlıklı tabloları tanır. Basılı yazıda iyi çalışır, el yazısında hata yapabilir.
 
+## Excel'den kesim listesi
+
+"Excel'den kesim listesi ekle" ile Mobilya Tasarım uygulamasının dışa aktardığı kesim listesi (`.csv` veya Excel'de kaydedilmiş `.xlsx`) okunur. Modüllere dağılmış aynı parçalar toplanır. Her malzeme ayrı tabakalardan kesilir. Cam, ayna ve tezgah seçilmeden gelir. "Boy" ve "En" başlıklı başka tablolar da okunabilir.
+
 ## Çalıştırma
 
 .NET 9 SDK gerekir.

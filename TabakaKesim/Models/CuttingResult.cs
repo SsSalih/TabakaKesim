@@ -3,6 +3,7 @@ namespace TabakaKesim.Models;
 public class CuttingResult
 {
     public StockSheet Sheet { get; set; } = new();
+    public string? Material { get; set; }
     public List<Strip> Strips { get; set; } = new();
     public List<PlacedPart> Layout { get; set; } = new();
     public List<Offcut> Offcuts { get; set; } = new();

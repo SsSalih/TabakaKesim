@@ -57,22 +57,33 @@ public class StripCuttingService
             throw new ArgumentException($"Tabakaya sığmayan parça var (en x boy): {list}.{hint}");
         }
 
-        // Varsayılan: bantlar uzun kenar boyunca gider, parçanın boyu banda paraleldir
-        var best = Search(request, longSide, shortSide, kerf, longIsX)!;
-        if (request.AllowRotate)
+        // Her malzeme kendi tabakalarından kesilir
+        var groups = request.Parts.Select((Part, Index) => (Part, Id: Index + 1))
+            .GroupBy(p => p.Part.Material?.Trim() ?? "").ToList();
+        var results = new List<CuttingResult>();
+        foreach (var group in groups)
         {
-            var across = Search(request, shortSide, longSide, kerf, !longIsX);
-            if (across != null && across.Score.CompareTo(best.Score) < 0) best = across;
+            var best = BestPlan(group.Select(p => (p.Part, p.Id)).ToList(), 1000 / groups.Count);
+            foreach (var strips in best.Sheets.OrderByDescending(s => s.Sum(b => b.Pieces.Sum(p => (long)p.En * p.Boy))))
+                results.Add(Describe(strips, best, sheet, kerf, results.Count + 1, group.Key));
         }
+        return results;
 
-        return best.Sheets
-            .OrderByDescending(s => s.Sum(b => b.Pieces.Sum(p => (long)p.En * p.Boy)))
-            .Select((s, i) => Describe(s, best, sheet, kerf, i + 1)).ToList();
+        // Varsayılan: bantlar uzun kenar boyunca gider, parçanın boyu banda paraleldir
+        Plan BestPlan(List<(Part Part, int Id)> list, int budgetMs)
+        {
+            var along = Search(list, request, longSide, shortSide, kerf, longIsX, budgetMs);
+            if (!request.AllowRotate) return along!;
+            var across = Search(list, request, shortSide, longSide, kerf, !longIsX, budgetMs);
+            if (along == null) return across!;
+            return across != null && across.Score.CompareTo(along.Score) < 0 ? across : along;
+        }
     }
 
-    private static Plan? Search(OptimizationRequest request, int length, int depth, int kerf, bool alongX)
+    private static Plan? Search(List<(Part Part, int Id)> list, OptimizationRequest request,
+        int length, int depth, int kerf, bool alongX, int budgetMs)
     {
-        var parts = request.Parts.Select(p => (En: ToUnit(p.Width), Boy: ToUnit(p.Height), p.Count)).ToList();
+        var parts = list.Select(p => (En: ToUnit(p.Part.Width), Boy: ToUnit(p.Part.Height), p.Part.Count, p.Id)).ToList();
         bool Straight(int i) => parts[i].En <= depth && parts[i].Boy <= length;
         bool Turned(int i) => request.AllowRotate && parts[i].En != parts[i].Boy
                               && parts[i].Boy <= depth && parts[i].En <= length;
@@ -95,7 +106,7 @@ public class StripCuttingService
         var clock = Stopwatch.StartNew();
         var allTurned = (int[])turned.Clone();
         foreach (var i in free) allTurned[i] = parts[i].Count;
-        foreach (var (start, deadline) in new[] { (turned, 1000), (allTurned, 2000) })
+        foreach (var (start, deadline) in new[] { (turned, budgetMs), (allTurned, 2 * budgetMs) })
         {
             var state = start;
             var current = Build(state, 5);
@@ -123,8 +134,8 @@ public class StripCuttingService
             for (int i = 0; i < parts.Count; i++)
                 for (int n = 0; n < parts[i].Count; n++)
                     pieces.Add(n < turn[i]
-                        ? new Piece(i + 1, parts[i].Boy, parts[i].En, true)
-                        : new Piece(i + 1, parts[i].En, parts[i].Boy, false));
+                        ? new Piece(parts[i].Id, parts[i].Boy, parts[i].En, true)
+                        : new Piece(parts[i].Id, parts[i].En, parts[i].Boy, false));
 
             var plan = ToSheets(SameSizeStrips(pieces, length, kerf, restarts), restarts);
             if (!request.AllowTrim) return plan;
@@ -180,10 +191,11 @@ public class StripCuttingService
         return strips;
     }
 
-    private static CuttingResult Describe(List<StripPlan> strips, Plan plan, StockSheet source, int kerf, int number)
+    private static CuttingResult Describe(List<StripPlan> strips, Plan plan, StockSheet source, int kerf, int number, string material)
     {
         var result = new CuttingResult
         {
+            Material = material == "" ? null : material,
             Sheet = new StockSheet { Id = number, Width = source.Width, Height = source.Height, KerfSize = source.KerfSize }
         };
         int length = plan.StripLength, depth = plan.SheetDepth;
@@ -213,7 +225,7 @@ public class StripCuttingService
             result.Offcuts.Add(new Offcut { X = x, Y = y, W = w, H = h });
         }
 
-        result.Steps.Add(new CutStep { StepNumber = 1, Description = $"Tabaka {number}: ham plakayı tezgaha koy." });
+        result.Steps.Add(new CutStep { StepNumber = 1, Description = $"Tabaka {number}: ham plakayı tezgaha koy" + (material == "" ? "." : $" ({material}).") });
 
         // 1. aşama: bütün bantlar boydan boya
         int vPos = 0;

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import CutSheet from './CutSheet';
 import PhotoImport from './PhotoImport';
+import ExcelImport from './ExcelImport';
 import { convertMessage, fromMm, loadUnit, saveUnit, show, toMm } from './birim';
 
 const App = () => {
@@ -12,6 +13,8 @@ const App = () => {
   const [windowSize, setWindowSize] = useState({ width: window.innerWidth, height: window.innerHeight });
   const fileRef = useRef(null);
   const [photo, setPhoto] = useState(null);
+  const excelRef = useRef(null);
+  const [excel, setExcel] = useState(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -19,7 +22,7 @@ const App = () => {
   const [optimizationResult, setOptimizationResult] = useState([]);
   const [activeSheet, setActiveSheet] = useState(0);
   const [parts, setParts] = useState([]);
-  const [newPart, setNewPart] = useState({ width: '', height: '', count: 1 });
+  const [newPart, setNewPart] = useState({ width: '', height: '', count: 1, material: '' });
   const [editingId, setEditingId] = useState(null);
   const [history, setHistory] = useState([]);
   const [saveName, setSaveName] = useState("");
@@ -86,7 +89,8 @@ const App = () => {
           id: Date.now() + index,
           width: p.width,
           height: p.height,
-          count: p.count
+          count: p.count,
+          material: p.material || ''
         }));
         setParts(uiParts);
 
@@ -131,17 +135,17 @@ const App = () => {
       } else {
         setParts([...parts, { ...part, id: Date.now() }]);
       }
-      setNewPart({ width: '', height: '', count: 1 });
+      setNewPart({ width: '', height: '', count: 1, material: '' });
     }
   };
 
   const handleEditClick = (part) => {
-    setNewPart({ width: fromMm(part.width, unit), height: fromMm(part.height, unit), count: part.count });
+    setNewPart({ width: fromMm(part.width, unit), height: fromMm(part.height, unit), count: part.count, material: part.material || '' });
     setEditingId(part.id);
   };
 
   const handleCancelEdit = () => {
-    setNewPart({ width: '', height: '', count: 1 });
+    setNewPart({ width: '', height: '', count: 1, material: '' });
     setEditingId(null);
   };
 
@@ -150,16 +154,17 @@ const App = () => {
     setActiveSheet(0);
   };
 
-  const buildRequest = (list) => ({
+  const buildRequest = (list, sheet) => ({
     parts: list.map(p => ({
       id: 0,
       width: Number(p.width),
       height: Number(p.height),
-      count: Number(p.count)
+      count: Number(p.count),
+      material: (p.material || '').trim() || null
     })),
     sheet: {
-      width: toMm(sheetWidth, unit),
-      height: toMm(sheetHeight, unit),
+      width: sheet ? sheet.long : toMm(sheetWidth, unit),
+      height: sheet ? sheet.short : toMm(sheetHeight, unit),
       kerfSize: Number(kerf)
     },
     allowRotate,
@@ -190,12 +195,12 @@ const App = () => {
     }
   };
 
-  const calculate = (list) => {
+  const calculate = (list, sheet) => {
     if (list.length === 0) {
       setMessage('Önce parça ekleyin veya ölçü listesinin resmini seçin.');
       return;
     }
-    send('calculate', buildRequest(list));
+    send('calculate', buildRequest(list, sheet));
   };
 
   const handleManualSave = async () => {
@@ -210,6 +215,25 @@ const App = () => {
     e.stopPropagation();
     setParts(parts.filter(p => p.id !== id));
     if (editingId === id) handleCancelEdit();
+  };
+
+  const handleExcelAccept = ({ parts: found, sheet, replace }) => {
+    const list = [...(replace ? [] : parts), ...found.map((p, i) => ({ ...p, id: Date.now() + i }))];
+    if (replace) handleCancelEdit();
+    if (sheet) {
+      setSheetWidth(fromMm(sheet.long, unit));
+      setSheetHeight(fromMm(sheet.short, unit));
+    }
+    setParts(list);
+    setExcel(null);
+    calculate(list, sheet);
+  };
+
+  const handleClearParts = () => {
+    if (window.confirm('Listedeki bütün parçalar silinsin mi?')) {
+      setParts([]);
+      handleCancelEdit();
+    }
   };
 
   const handlePhotoAccept = (found) => {
@@ -491,8 +515,22 @@ const App = () => {
               e.target.value = '';
             }}
           />
-          <button onClick={() => fileRef.current.click()} style={{ ...styles.button, width: '100%', marginBottom: '15px', backgroundColor: '#6f42c1' }}>
+          <button onClick={() => fileRef.current.click()} style={{ ...styles.button, width: '100%', marginBottom: '8px', backgroundColor: '#6f42c1' }}>
             📷 Resimden ölçü oku
+          </button>
+          <input
+            ref={excelRef}
+            type="file"
+            accept=".csv,.xlsx,.xls"
+            aria-label="Kesim listesi dosyası"
+            style={{ display: 'none' }}
+            onChange={e => {
+              if (e.target.files[0]) setExcel(e.target.files[0]);
+              e.target.value = '';
+            }}
+          />
+          <button onClick={() => excelRef.current.click()} style={{ ...styles.button, width: '100%', marginBottom: '15px', backgroundColor: '#1d6f42' }}>
+            📄 Excel'den kesim listesi ekle
           </button>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
@@ -527,6 +565,22 @@ const App = () => {
             />
           </div>
 
+          <div style={{ marginBottom: '10px' }}>
+            <label style={styles.label} htmlFor="material">Malzeme (isteğe bağlı)</label>
+            <input
+              id="material"
+              type="text"
+              list="materials"
+              placeholder="Örn: Beyaz 18 mm"
+              value={newPart.material}
+              onChange={e => setNewPart({ ...newPart, material: e.target.value })}
+              style={styles.input}
+            />
+            <datalist id="materials">
+              {[...new Set(parts.map(p => p.material).filter(Boolean))].map(m => <option key={m} value={m} />)}
+            </datalist>
+          </div>
+
           <div style={{ display: 'flex', gap: '10px', marginBottom: '20px' }}>
             <button
               onClick={handleSavePart}
@@ -544,9 +598,10 @@ const App = () => {
             )}
           </div>
 
-          <div style={{ maxHeight: '150px', overflowY: 'auto', marginBottom: '20px', border: `1px solid ${theme.panelBorder}`, borderRadius: '4px', padding: '10px' }}>
+          <div style={{ maxHeight: '240px', overflowY: 'auto', marginBottom: '20px', border: `1px solid ${theme.panelBorder}`, borderRadius: '4px', padding: '10px' }}>
             <div style={{ fontSize: '12px', color: theme.textMuted, marginBottom: '5px' }}>
               Eklenen Parçalar ({parts.reduce((acc, p) => acc + Number(p.count), 0)}):
+              {parts.length > 0 && <button onClick={handleClearParts} style={{ background: 'none', border: 'none', color: '#dc3545', cursor: 'pointer', fontSize: '12px' }}>Hepsini sil</button>}
             </div>
             {parts.map(p => (
               <div
@@ -563,7 +618,9 @@ const App = () => {
                   marginBottom: '2px'
                 }}
               >
-                <span style={{ flex: 1 }}>{p.count} adet - {show(p.width, unit)}x{show(p.height, unit)} {unit} {editingId === p.id && <b>(Dz)</b>}</span>
+                <span style={{ flex: 1 }}>{p.count} adet - {show(p.width, unit)}x{show(p.height, unit)} {unit} {editingId === p.id && <b>(Dz)</b>}
+                  {p.material && <span style={{ display: 'block', fontSize: '11px', color: theme.textMuted }}>{p.material}</span>}
+                </span>
                 <button aria-label="Parçayı sil" onClick={e => handleRemovePart(e, p.id)} style={{ background: 'none', border: 'none', color: '#dc3545', fontSize: '18px', lineHeight: 1, cursor: 'pointer' }}>×</button>
               </div>
             ))}
@@ -606,7 +663,7 @@ const App = () => {
             </div>
           ) : (
             <>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', flexShrink: 0 }}>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', flexShrink: 0, maxHeight: '130px', overflowY: 'auto' }}>
                 {optimizationResult.map((r, i) => (
                   <button
                     key={i}
@@ -614,7 +671,7 @@ const App = () => {
                     onClick={() => setActiveSheet(i)}
                     style={{ ...styles.button, padding: '8px 12px', backgroundColor: i === activeSheet ? '#007bff' : '#6c757d' }}
                   >
-                    Tabaka {i + 1} ({r.layout.length} parça)
+                    Tabaka {i + 1} ({r.layout.length} parça){r.material && <span style={{ display: 'block', fontSize: '11px', fontWeight: 400 }}>{r.material}</span>}
                   </button>
                 ))}
               </div>
@@ -665,6 +722,9 @@ const App = () => {
         </div>
 
       </div>
+      {excel && (
+        <ExcelImport file={excel} unit={unit} hasParts={parts.length > 0} theme={theme} styles={styles} onClose={() => setExcel(null)} onAccept={handleExcelAccept} />
+      )}
       {photo && (
         <PhotoImport file={photo} theme={theme} styles={styles} isMobile={isMobile} onClose={() => setPhoto(null)} onAccept={handlePhotoAccept} />
       )}

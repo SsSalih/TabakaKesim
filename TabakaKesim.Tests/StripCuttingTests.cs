@@ -117,6 +117,23 @@ public class StripCuttingTests
         Assert.Contains(results[0].Steps, s => s.Phase == "trim");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Farkli_malzemeler_ayni_tabakaya_konmaz(bool rotate)
+    {
+        var request = Request((600, 720, 2), (600, 720, 3), (500, 400, 1));
+        request.AllowRotate = rotate;
+        request.Parts[0].Material = "Gövde 18 mm";
+        request.Parts[1].Material = "Arkalık 8 mm";
+        request.Parts[2].Material = " Gövde 18 mm ";
+        var results = Solve(request);
+        CheckAllParts(request, results);
+        Assert.Equal(2, results.Count);
+        Assert.Equal(new[] { 1, 3 }, results.Single(r => r.Material == "Gövde 18 mm").Layout.Select(p => p.PartId).Distinct().Order());
+        Assert.Equal(new[] { 1, 2 }, results.Select(r => r.Sheet.Id));
+    }
+
     [Fact]
     public void Sigmayan_parca_sessizce_atlanmaz()
     {
