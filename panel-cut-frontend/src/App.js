@@ -412,6 +412,7 @@ const App = () => {
     <div style={styles.container}>
       {/* HEADER */}
       <header style={styles.header}>
+        <img src="/logo.svg" alt="" style={{ width: '38px', height: '38px', marginRight: '10px' }} />
         <h1 style={styles.headerTitle}>Kesimci</h1>
         <button
           onClick={() => setDarkMode(!darkMode)}

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Kesimci">
+<rect width="512" height="512" rx="104" fill="#12304A"/>
+<rect x="72" y="72" width="212" height="104" rx="10" fill="#4ADE80"/><rect x="296" y="72" width="144" height="104" rx="10" fill="#4ADE80"/><rect x="72" y="188" width="132" height="104" rx="10" fill="#4ADE80"/><rect x="216" y="188" width="224" height="104" rx="10" fill="#F2C879"/><rect x="72" y="304" width="368" height="136" rx="10" fill="#F2C879"/>
+<path d="M462.5 360.0L478.9 387.4L457.5 391.7L464.6 422.8L442.9 420.2L440.1 452.0L420.2 442.9L407.7 472.3L391.7 457.5L370.7 481.5L360.0 462.5L332.6 478.9L328.3 457.5L297.2 464.6L299.8 442.9L268.0 440.1L277.1 420.2L247.7 407.7L262.5 391.7L238.5 370.7L257.5 360.0L241.1 332.6L262.5 328.3L255.4 297.2L277.1 299.8L279.9 268.0L299.8 277.1L312.3 247.7L328.3 262.5L349.3 238.5L360.0 257.5L387.4 241.1L391.7 262.5L422.8 255.4L420.2 277.1L452.0 279.9L442.9 299.8L472.3 312.3L457.5 328.3L481.5 349.3Z" fill="#F8FAFC" stroke="#12304A" stroke-width="14" stroke-linejoin="round" paint-order="stroke"/>
+<circle cx="360" cy="360" r="37" fill="#E5383B"/>
+</svg>
