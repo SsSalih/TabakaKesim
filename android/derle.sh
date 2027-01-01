@@ -2,6 +2,7 @@
 # Android uygulamasını derler ve imzalar. JDK 17+ ile Android build-tools ve platform yeterli, Gradle gerekmez.
 # Kullanım: ADRES=http://sunucu:4300 SURUM=1 IMZA=imza.p12 IMZA_SIFRE_DOSYASI=sifre.txt bash android/derle.sh cikti.apk
 # ADRES boş bırakılırsa uygulama ilk açılışta sorar. IMZA verilmezse deneme anahtarı üretilir.
+# DENEME=1 imza verilse de deneme paketi çıkarır.
 set -euo pipefail
 out="$(realpath -m "${1:?çıktı dosyası}")"
 no="${SURUM:-1}"
@@ -19,7 +20,7 @@ printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><string name="adres" 
 "$bt/aapt2" compile --dir res -o "$tmp/res1.zip"
 "$bt/aapt2" compile --dir "$tmp/res" -o "$tmp/res2.zip"
 # Deneme paketinde sayfanın içi okunabilsin; yayın paketinde kapalıdır
-"$bt/aapt2" link $([ -n "${IMZA:-}" ] || echo --debug-mode) -I "$jar" --manifest AndroidManifest.xml --java "$tmp/gen" --min-sdk-version 26 --target-sdk-version 35 \
+"$bt/aapt2" link $([ -n "${IMZA:-}" ] && [ -z "${DENEME:-}" ] || echo --debug-mode) -I "$jar" --manifest AndroidManifest.xml --java "$tmp/gen" --min-sdk-version 26 --target-sdk-version 35 \
   --version-code "$no" --version-name "1.0.$no" -o "$tmp/ham.apk" "$tmp/res1.zip" "$tmp/res2.zip"
 javac -nowarn -encoding UTF-8 --release 17 -cp "$jar" -d "$tmp/sinif" $(find java "$tmp/gen" -name '*.java')
 (cd "$tmp/sinif" && jar cf "$tmp/sinif.jar" .)

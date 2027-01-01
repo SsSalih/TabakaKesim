@@ -66,4 +66,6 @@ Uygulama sunucudaki siteyi açar, telefonda Tailscale açık olmalı. Fotoğraf 
 HOST=kullanici@sunucu ADRES=http://sunucu:4300 SURUM=2 bash deploy/android-paketi.sh
 ```
 
+Yüklü uygulamalar yeni sürümü kendisi bulur (`/indir/surum.json`). Açılışta ve arka planda yaklaşık 15 dakikada bir bakar; telefon uykudaysa Android bunu geciktirebilir. Android 12 ve üstünde, uygulama kapalıysa indirip kurar ve "Kesimci güncellendi" bildirimi gösterir. Uygulama açıksa veya Android onay istiyorsa "yeni sürümü hazır" bildirimi gelir, dokununca kurulur. Sürüm 1'de bu özellik yoktur; o telefonlara paket bir kez elle kurulmalı.
+
 `android/` değişince GitHub uygulamayı bir emülatörde dener.

@@ -2,11 +2,13 @@ package com.kesimci.app;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -39,7 +41,12 @@ import java.util.Locale;
 
 /** Sunucudaki Kesimci sitesini açar. Kayıtlar telefonda değil, sunucuda durur. */
 public class AnaEkran extends Activity {
-    private static final int DOSYA_SEC = 1;
+    private static final int DOSYA_SEC = 1, BILDIRIM_IZNI = 2;
+    /** Güncelleme buna bakar: açık uygulama sorulmadan kapatılmaz. */
+    static boolean acik() { return acikSayi > 0; }
+    static boolean gorunur() { return gorunurSayi > 0; }
+    private static volatile int acikSayi, gorunurSayi;
+    private static int ertelenen;
 
     private SharedPreferences ayar;
     private FrameLayout kok;
@@ -47,11 +54,13 @@ public class AnaEkran extends Activity {
     private boolean hataVar;
     private ValueCallback<Uri[]> bekleyen;
     private Uri fotograf;
+    private boolean guncelleniyor;
 
     @Override
     protected void onCreate(Bundle durum) {
         super.onCreate(durum);
-        ayar = getSharedPreferences("ayar", MODE_PRIVATE);
+        acikSayi++;
+        ayar = Guncelleme.ayar(this);
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         kok = new FrameLayout(this);
         kok.setBackgroundColor(getColor(R.color.koyu));
@@ -62,10 +71,67 @@ public class AnaEkran extends Activity {
         });
         setContentView(kok);
         if (adres().isEmpty()) adresSor(); else siteyiAc();
+        Guncelleme.zamanla(this, false);
+        if (Build.VERSION.SDK_INT >= 33 && !ayar.getBoolean("izinSoruldu", false)
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            ayar.edit().putBoolean("izinSoruldu", true).apply();
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, BILDIRIM_IZNI);
+        }
+        // Bildirime dokunarak açıldıysa bir daha sorma; içeride henüz kaybolacak bir şey yok
+        guncellemeyeBak(durum == null && getIntent().getBooleanExtra(Guncelleme.KUR, false));
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (!i.getBooleanExtra(Guncelleme.KUR, false)) return;
+        ertelenen = 0;
+        guncellemeyeBak(false);
+    }
+
+    @Override protected void onStart() { super.onStart(); gorunurSayi++; }
+    @Override protected void onStop() { gorunurSayi--; super.onStop(); }
+
+    // ---- güncelleme
+    private void guncellemeyeBak(boolean hemen) {
+        new Thread(() -> {
+            try {
+                Guncelleme.Surum s = Guncelleme.bul(this);
+                if (s != null) runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || guncelleniyor) return;
+                    if (hemen) guncelle(s); else if (ertelenen != s.no) guncellemeSor(s);
+                });
+            } catch (Exception ignored) { } // Sunucuya ulaşılamadığını site ekranı zaten söyler
+        }).start();
+    }
+
+    private void guncellemeSor(Guncelleme.Surum s) {
+        ertelenen = s.no;
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle("Yeni sürüm var")
+                .setMessage("Kurulurken uygulama kapanır. Kaydetmediğiniz ölçüler varsa önce kaydedin.")
+                .setPositiveButton("Şimdi kur", (d, n) -> guncelle(s))
+                .setNegativeButton("Sonra", null)
+                .show();
+    }
+
+    private void guncelle(Guncelleme.Surum s) {
+        if (guncelleniyor) return;
+        guncelleniyor = true;
+        bildir("Güncelleme indiriliyor…");
+        new Thread(() -> {
+            boolean oldu = true;
+            try { Guncelleme.kur(getApplicationContext(), s); } catch (Exception e) { oldu = false; }
+            boolean basladi = oldu;
+            runOnUiThread(() -> {
+                guncelleniyor = false;
+                if (!basladi) bildir("Güncelleme indirilemedi. Sonra yeniden deneyin.");
+            });
+        }).start();
     }
 
     /** Kişinin yazdığı adres; yoksa derlemede verilen. */
-    private String adres() { return ayar.getString("adres", getString(R.string.adres)); }
+    private String adres() { return Guncelleme.adres(this); }
 
     /** "sunucu:4300" gibi yazımı da kabul eder. Geçersizse null döner. */
     private static String adresDuzelt(String yazi) {
@@ -273,5 +339,5 @@ public class AnaEkran extends Activity {
         });
     }
 
-    @Override protected void onDestroy() { webKapat(); super.onDestroy(); }
+    @Override protected void onDestroy() { acikSayi--; webKapat(); super.onDestroy(); }
 }
