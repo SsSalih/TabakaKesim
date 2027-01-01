@@ -22,6 +22,7 @@ test('parça eklenir, hesaplanır ve tabaka gösterilir', async () => {
   expect(await screen.findByText('fire 12')).toBeInTheDocument();
   const body = JSON.parse(fetch.mock.calls.find(([u]) => u.endsWith('calculate'))[1].body);
   expect(body.parts).toEqual([{ id: 0, width: 600, height: 720, count: 1, material: null }]);
+  expect([body.allowTrim, body.allowRotate]).toEqual([true, false]);
 });
 
 test('birim değişince form ve liste çevrilir, seçim hatırlanır', () => {

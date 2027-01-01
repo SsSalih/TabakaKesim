@@ -32,7 +32,7 @@ const App = () => {
   const [sheetHeight, setSheetHeight] = useState(() => fromMm(2100, unit));
   const [kerf, setKerf] = useState(3);
   const [allowRotate, setAllowRotate] = useState(false);
-  const [allowTrim, setAllowTrim] = useState(false);
+  const [allowTrim, setAllowTrim] = useState(true);
 
   // --- RESIZE LISTENER ---
   useEffect(() => {

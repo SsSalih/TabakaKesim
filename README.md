@@ -12,7 +12,7 @@ Yatar daire ve CNC ebatlama sırasını izler. Her kesim levhanın bir ucundan �
 Testere payı her kesimde düşülür. Bantlar tabakanın uzun kenarı boyunca gider. İki seçenek fireyi azaltabilir:
 
 - **Parçalar döndürülebilir:** Desensiz malzemede en ile boy yer değiştirebilir.
-- **Bant artığından dar parça da çıkar:** Bandın ucunda kalan yere daha dar parçalar konur. Bu parçalar için bir kesim daha gerekir.
+- **Bant artığından dar parça da çıkar:** Bandın ucunda kalan yere daha dar parçalar konur. Bu parçalar için bir kesim daha gerekir. Baştan açık gelir.
 
 ## Birim
 
