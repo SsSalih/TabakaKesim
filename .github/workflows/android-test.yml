@@ -11,12 +11,18 @@ permissions:
 
 jobs:
   dene:
+    name: dene (${{ matrix.deneme }})
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        deneme: [dene, guncelleme]
+        include:
+          - deneme: dene
+            sistem: google_apis
+          # Google Play Hizmetleri kendini yenilerken açık uygulamaları kapatıyor; burada bulunmasın
+          - deneme: guncelleme
+            sistem: default
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,7 +51,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: google_apis
+          target: ${{ matrix.sistem }}
           arch: x86_64
           profile: pixel_6
           cores: 4
