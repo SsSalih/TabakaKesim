@@ -21,6 +21,7 @@ def hata(ne):
     ekran('hata')
     print('\n'.join(t for t, _, _ in dugumler() if t))
     print(adb('logcat', '-d', '-s', 'Kesimci').decode(errors='replace'))
+    open('ekran/gunluk.txt', 'wb').write(adb('logcat', '-b', 'all', '-d'))
     sys.exit('HATA: ' + ne)
 
 def cokme():
