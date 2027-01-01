@@ -14,7 +14,9 @@ public class GuncelleIsi extends JobService {
                 Guncelleme.Surum s = Guncelleme.bul(this);
                 if (s != null) {
                     // Kurulum uygulamayı kapatır. Açıksa içindeki kaydedilmemiş ölçüler gitmesin diye kişiye sorulur.
-                    boolean sor = AnaEkran.acik() || Build.VERSION.SDK_INT < 31 || Guncelleme.ayar(this).getInt("elle", 0) == s.no;
+                    // Sessiz kurulum Android 12 ister; "bu kaynaktan yükle" iznini kişi ilk güncellemede verir.
+                    boolean sor = AnaEkran.acik() || Build.VERSION.SDK_INT < 31 || !getPackageManager().canRequestPackageInstalls()
+                            || Guncelleme.ayar(this).getInt("elle", 0) == s.no;
                     if (sor) Guncelleme.hazirBildir(this, s.no); else Guncelleme.kur(this, s);
                 }
             } catch (Exception e) { Log.w("Kesimci", "Güncellemeye bakılamadı: " + e); }

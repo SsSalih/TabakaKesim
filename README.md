@@ -22,7 +22,16 @@ Testere payı her kesimde düşülür. Bantlar tabakanın uzun kenarı boyunca g
 
 "Resimden ölçü oku" ile ölçü listesinin fotoğrafı seçilir. Okuma tarayıcıda yapılır, resim hiçbir yere gönderilmez. Bulunan ölçüler hesaba girmeden önce düzeltilebilir bir listede gösterilir. Net okunamayan satırlar sarı çerçevelidir.
 
-`600x720 2 adet`, `2 adet 600x720`, `60 x 72,5 = 2` gibi satırları ve `En / Boy / Adet` başlıklı tabloları tanır. Basılı yazıda iyi çalışır, el yazısında hata yapabilir.
+`600x720 2 adet`, `2 adet 600x720`, `60 x 72,5 = 2` gibi satırları ve `En / Boy / Adet` başlıklı tabloları tanır.
+
+El yazısıyla yazılmış `en x boy = adet` satırlarını, yalnızca rakam, nokta, çarpı ve eşittir bilen küçük bir ağ okur (`panel-cut-frontend/public/model/rakam.bin`). Basılı yazıyı ve tabloları Tesseract okur. El yazısında yine de hata olabilir, listeyi resimle karşılaştırın.
+
+Ağı yeniden eğitmek için (`mnist` klasöründe MNIST rakamlarının `mnist.npz` ve `mnistt.npz` dosyaları olmalı, Windows yazı tiplerini kullanır):
+
+```bash
+python egitim/egit.py mnist 25
+cp mnist/rakam.bin panel-cut-frontend/public/model/
+```
 
 ## Excel'den kesim listesi
 
@@ -66,6 +75,6 @@ Uygulama sunucudaki siteyi açar, telefonda Tailscale açık olmalı. Fotoğraf 
 HOST=kullanici@sunucu ADRES=http://sunucu:4300 SURUM=2 bash deploy/android-paketi.sh
 ```
 
-Yüklü uygulamalar yeni sürümü kendisi bulur (`/indir/surum.json`). Açılışta ve arka planda yaklaşık 15 dakikada bir bakar; telefon uykudaysa Android bunu geciktirebilir. Android 12 ve üstünde, uygulama kapalıysa indirip kurar ve "Kesimci güncellendi" bildirimi gösterir. Uygulama açıksa veya Android onay istiyorsa "yeni sürümü hazır" bildirimi gelir, dokununca kurulur. Sürüm 1'de bu özellik yoktur; o telefonlara paket bir kez elle kurulmalı.
+Yüklü uygulamalar yeni sürümü kendisi bulur (`/indir/surum.json`). Açılışta ve arka planda yaklaşık 15 dakikada bir bakar; telefon uykudaysa Android bunu geciktirebilir. İlk güncellemede bildirime dokunulur ve Android'in "bu kaynaktan yükle" izni bir kez verilir. Sonrakilerde, Android 12 ve üstünde, uygulama kapalıysa kendiliğinden indirip kurar ve "Kesimci güncellendi" bildirimi gösterir. Uygulama açıksa veya Android onay istiyorsa "yeni sürümü hazır" bildirimi gelir, dokununca kurulur. Sürüm 1'de bu özellik yoktur; o telefonlara paket bir kez elle kurulmalı.
 
 `android/` değişince GitHub uygulamayı bir emülatörde dener.

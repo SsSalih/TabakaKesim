@@ -30,13 +30,14 @@ jobs:
           java-version: 21
       - name: Derle
         run: |
-          # Güncelleme denemesi için aynı anahtarla üç sürüm
+          # Güncelleme denemesi için aynı anahtarla dört sürüm
           echo deneme123 > /tmp/sifre
           keytool -genkeypair -keystore /tmp/deneme.p12 -storetype PKCS12 -storepass:file /tmp/sifre -alias kesimci -keyalg RSA -keysize 2048 -validity 30 -dname CN=Deneme
           export ADRES=http://10.0.2.2:4300 IMZA=/tmp/deneme.p12 IMZA_SIFRE_DOSYASI=/tmp/sifre DENEME=1
           SURUM=1 bash android/derle.sh deneme.apk
           SURUM=2 bash android/derle.sh deneme2.apk
           SURUM=3 bash android/derle.sh deneme3.apk
+          SURUM=4 bash android/derle.sh deneme4.apk
           dotnet build TabakaKesim -v q --nologo
           python3 -m venv /tmp/py && /tmp/py/bin/pip install -q 'uiautomator2>=3.2,<4' 'websocket-client>=1.8,<2'
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

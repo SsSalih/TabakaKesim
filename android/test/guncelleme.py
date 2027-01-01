@@ -17,34 +17,70 @@ def bildirimde(s):
 def isi_calistir():
     print(adb('shell', 'cmd', 'jobscheduler', 'run', '-f', PAKET, '1').decode())
 
-site_ac()
+def kapat():
+    """Ana ekrana döner, arka plandaki uygulamayı Android'in yaptığı gibi bellekten atar."""
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
+    time.sleep(3)
+    adb('shell', 'am', 'kill', PAKET)
+    bekle(lambda: not adb('shell', 'pidof', PAKET).strip(), 'uygulama kapanmadı')
 
-# Kapalıyken: kendiliğinden kurar ve bildirir
+def biri(*s):
+    return next((x for x in s if yazi(x)), None)
+
+def dokun_biri(*s):
+    dokun(bekle(lambda: biri(*s), f'{s} görünmedi'))
+
+def bildirime_dokun(ad):
+    adb('shell', 'cmd', 'statusbar', 'expand-notifications')
+    time.sleep(2)
+    ekran(ad)
+    dokun('yeni sürümü hazır')
+
+site_ac()
 assert surum() == 1
+
+# İlk güncelleme: kurma izni yok, bildirim gelir; dokununca Android izni sorar ve kurar
 yayinla(2)
-adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
-time.sleep(3)
-adb('shell', 'am', 'kill', PAKET)
-bekle(lambda: not adb('shell', 'pidof', PAKET).strip(), 'uygulama kapanmadı')
+kapat()
 isi_calistir()
-bekle(lambda: surum() == 2, 'kapalıyken güncellenmedi', 60)
+bekle(lambda: bildirimde('yeni sürümü hazır'), 'yeni sürüm bildirimi gelmedi')
+bildirime_dokun('1-bildirim')
+KUR, AYAR, GUNCELLE = ('Şimdi kur', 'ŞİMDİ KUR'), ('Settings', 'SETTINGS'), ('Update', 'UPDATE')
+if bekle(lambda: biri(*KUR, *AYAR), 'kurulum başlamadı') in KUR: dokun_biri(*KUR)
+bekle(lambda: biri(*AYAR), 'Android izin sormadı')
+ekran('2-izin')
+dokun_biri(*AYAR)
+dokun('Allow from this source')
+ekran('3-izin-ayari')
+adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+bekle(lambda: biri(*GUNCELLE), 'onay ekranı çıkmadı')
+ekran('4-onay')
+dokun_biri(*GUNCELLE)
+bekle(lambda: surum() == 2, 'izin verilince güncellenmedi', 60)
+bekle(lambda: bildirimde('Kesimci güncellendi'), 'güncellendi bildirimi gelmedi')
+print('tamam: ilk güncelleme')
+
+# Sonraki güncelleme, uygulama kapalıyken: hiç dokunmadan kurulur
+site_ac()
+kapat()
+yayinla(3)
+isi_calistir()
+bekle(lambda: surum() == 3, 'kapalıyken güncellenmedi', 60)
 bekle(lambda: bildirimde('Kesimci güncellendi'), 'güncellendi bildirimi gelmedi')
 print('tamam: kapalıyken güncelleme')
 
-# Açıkken: sormadan kapatmaz, bildirir; dokununca sorar ve kurar
+# Açıkken: sormadan kapatmaz; bildirime dokununca sorar ve kurar
 site_ac()
-yayinla(3)
+yayinla(4)
+time.sleep(31)  # Android art arda sessiz kurulumlar arasında 30 saniye ister
 isi_calistir()
 bekle(lambda: bildirimde('yeni sürümü hazır'), 'yeni sürüm bildirimi gelmedi')
-assert surum() == 2, 'açık uygulama sorulmadan güncellendi'
-adb('shell', 'cmd', 'statusbar', 'expand-notifications')
-time.sleep(2)
-ekran('1-bildirim')
-dokun('yeni sürümü hazır')
-bekle(lambda: yazi('Şimdi kur') or yazi('ŞİMDİ KUR'), 'güncelleme sorusu çıkmadı')
-ekran('2-guncelleme-sorusu')
-dokun('Şimdi kur' if yazi('Şimdi kur') else 'ŞİMDİ KUR')
-bekle(lambda: surum() == 3, 'dokununca güncellenmedi', 60)
+assert surum() == 3, 'açık uygulama sorulmadan güncellendi'
+bildirime_dokun('5-acikken-bildirim')
+bekle(lambda: biri(*KUR), 'güncelleme sorusu çıkmadı')
+ekran('6-guncelleme-sorusu')
+dokun_biri(*KUR)
+bekle(lambda: surum() == 4, 'dokununca güncellenmedi', 60)
 print('tamam: açıkken güncelleme')
 
 assert not cokme(), cokme()
