@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { readKesimListesi } from './kesimListesi';
 import { show } from './birim';
+import Sheet from './Sheet';
 
 // Dosyadaki malzemeleri gösterir, seçilenleri listeye ekler.
-const ExcelImport = ({ file, unit, hasParts, theme, styles, onClose, onAccept }) => {
+const ExcelImport = ({ file, unit, hasParts, onClose, onAccept }) => {
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
   const [chosen, setChosen] = useState({});
@@ -34,26 +35,21 @@ const ExcelImport = ({ file, unit, hasParts, theme, styles, onClose, onAccept })
   });
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px' }}>
-      <div role="dialog" aria-label="Excel'den kesim listesi ekle" style={{ background: theme.panelBg, color: theme.text, borderRadius: '8px', width: '100%', maxWidth: '640px', maxHeight: '100%', overflowY: 'auto', padding: '16px', boxSizing: 'border-box' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3 style={{ margin: 0 }}>Excel'den kesim listesi ekle</h3>
-          <button onClick={onClose} style={{ ...styles.button, backgroundColor: '#6c757d' }}>Kapat</button>
-        </div>
-        <p style={{ fontSize: '13px', color: theme.textMuted, overflowWrap: 'anywhere' }}>{file.name}</p>
-        {error && <p role="alert" style={{ color: '#dc3545' }}>{error}</p>}
+    <Sheet title="Excel'den kesim listesi" onClose={onClose}>
+        <p className="muted">{file.name}</p>
+        {error && <p role="alert" className="alert">{error}</p>}
         {!list && !error && <p>Dosya okunuyor…</p>}
         {list && (
           <>
             <p>Eklenecek malzemeleri seçin. Her malzeme ayrı tabakalardan kesilir.</p>
             {list.groups.map((g) => (
-              <div key={g.key} style={{ border: `1px solid ${theme.panelBorder}`, borderRadius: '4px', padding: '8px 10px', marginBottom: '6px' }}>
-                <label style={{ cursor: 'pointer', fontWeight: 600 }}>
+              <div key={g.key} className="card">
+                <label className="check">
                   <input type="checkbox" checked={!!chosen[g.key]} onChange={(e) => setChosen({ ...chosen, [g.key]: e.target.checked })} />
-                  {' '}{g.malzeme || 'Malzeme yazılmamış'} ({total(g)} parça)
+                  <span>{g.malzeme || 'Malzeme yazılmamış'}<small>{total(g)} parça</small></span>
                 </label>
-                {!g.levha && <div style={{ fontSize: '13px', color: theme.textMuted }}>Cam, ayna veya tezgah: levhadan kesilmediği için seçilmedi.</div>}
-                <details style={{ fontSize: '13px', marginTop: '4px' }}>
+                {!g.levha && <div className="muted">Cam, ayna veya tezgah: levhadan kesilmediği için seçilmedi.</div>}
+                <details>
                   <summary>Ölçüler (en x boy)</summary>
                   {g.parts.map((p) => (
                     <div key={`${p.en}x${p.boy}`}>{p.adet} adet - {show(p.en, unit)}x{show(p.boy, unit)} {unit}{p.adlar.length > 0 && ` · ${p.adlar.join(', ')}`}</div>
@@ -62,30 +58,29 @@ const ExcelImport = ({ file, unit, hasParts, theme, styles, onClose, onAccept })
               </div>
             ))}
             {list.problems.length > 0 && (
-              <div role="alert" style={{ backgroundColor: '#fff3cd', color: '#664d03', padding: '8px 10px', borderRadius: '4px', marginBottom: '8px', fontSize: '13px' }}>
+              <div role="alert" className="warn">
                 Okunamayan satırlar eklenmeyecek:
                 {list.problems.map((p) => <div key={p}>{p}</div>)}
               </div>
             )}
             {list.sheet && (
-              <label style={{ display: 'block', margin: '10px 0', cursor: 'pointer' }}>
+              <label className="check">
                 <input type="checkbox" checked={useSheet} onChange={(e) => setUseSheet(e.target.checked)} />
-                {' '}Tabaka ölçüsünü dosyadan al: {show(list.sheet.long, unit)}x{show(list.sheet.short, unit)} {unit}
+                <span>Tabaka ölçüsünü dosyadan al<small>{show(list.sheet.long, unit)}x{show(list.sheet.short, unit)} {unit}</small></span>
               </label>
             )}
             {hasParts && (
-              <label style={{ display: 'block', margin: '10px 0', cursor: 'pointer' }}>
+              <label className="check">
                 <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-                {' '}Önce listedeki parçaları sil
+                <span>Önce listedeki parçaları sil</span>
               </label>
             )}
-            <button onClick={accept} disabled={count === 0} style={{ ...styles.button, width: '100%', backgroundColor: count ? '#28a745' : theme.panelBorder }}>
+            <button type="button" className="btn primary" onClick={accept} disabled={count === 0}>
               {count} parçayı ekle ve hesapla
             </button>
           </>
         )}
-      </div>
-    </div>
+    </Sheet>
   );
 };
 

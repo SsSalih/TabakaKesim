@@ -36,7 +36,7 @@ function readHeader(line) {
 }
 
 // Üçlü sayıda adet genelde sondadır; başta ise "2 x 600 x 720" gibi yazılmıştır
-function fromThree(a, b, c) {
+export function fromThree(a, b, c) {
   if (a <= 50 && c > 50 && isCount(a)) return { en: b, boy: c, adet: a };
   return { en: a, boy: b, adet: isCount(c) ? c : 1 };
 }
@@ -120,8 +120,13 @@ export function parseOlculer(lines) {
   const numbered = leads.length > 1 && leads.every((r, i) => i === 0 || r.lead === leads[i - 1].lead + 1);
   const result = rows.map(({ lead, ...r }) => ({ ...r, adet: r.adet ?? (!numbered && lead ? lead : 1) }));
 
-  const biggest = Math.max(0, ...result.flatMap((r) => [r.en, r.boy]));
-  return { rows: result, unit: said || (biggest > 0 && biggest <= 300 ? 'cm' : 'mm') };
+  return { rows: result, unit: said || guessUnit(result) };
+}
+
+/** Birim yazılmamışsa: en büyük ölçü 300'ü geçmiyorsa cm'dir. */
+export function guessUnit(rows) {
+  const biggest = Math.max(0, ...rows.flatMap((r) => [r.en, r.boy]));
+  return biggest > 0 && biggest <= 300 ? 'cm' : 'mm';
 }
 
 const mostCommon = (values) => {

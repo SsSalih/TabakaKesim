@@ -35,7 +35,7 @@ cp mnist/rakam.bin panel-cut-frontend/public/model/
 
 ## Excel'den kesim listesi
 
-"Excel'den kesim listesi ekle" ile Mobilya Tasarım uygulamasının dışa aktardığı kesim listesi (`.csv` veya Excel'de kaydedilmiş `.xlsx`) okunur. Modüllere dağılmış aynı parçalar toplanır. Her malzeme ayrı tabakalardan kesilir. Cam, ayna ve tezgah seçilmeden gelir. "Boy" ve "En" başlıklı başka tablolar da okunabilir.
+"Excel'den ekle" ile Mobilya Tasarım uygulamasının dışa aktardığı kesim listesi (`.csv` veya Excel'de kaydedilmiş `.xlsx`) okunur. Modüllere dağılmış aynı parçalar toplanır. Her malzeme ayrı tabakalardan kesilir. Cam, ayna ve tezgah seçilmeden gelir. "Boy" ve "En" başlıklı başka tablolar da okunabilir.
 
 ## Çalıştırma
 

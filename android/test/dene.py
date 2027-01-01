@@ -3,7 +3,7 @@ import subprocess, time
 from ortak import *
 
 def liste_sec():
-    site_dokun('kesim listesi ekle')
+    site_dokun("Excel'den ekle")
     bekle(lambda: onde() != PAKET, 'dosya seçici açılmadı')
     for _ in range(10):  # yavaş emülatörde dosyalar geç listelenebiliyor
         if yazi('liste.csv'): break
@@ -41,7 +41,8 @@ ekran('4-kesim-plani')
 print('tamam: kesim planı')
 
 # Kamerayla çek
-site_dokun('Resimden ölçü oku')
+site_dokun('Parçalar')
+site_dokun('Resimden oku')
 bekle(lambda: onde() != PAKET, 'resim seçici açılmadı')
 time.sleep(2)
 ekran('5-resim-secici')
@@ -59,7 +60,7 @@ print('tamam: kamera')
 
 # Seçmekten vazgeçince uygulama çalışmaya devam eder, boş fotoğraf kalmaz
 adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
-site_dokun('Resimden ölçü oku')
+site_dokun('Resimden oku')
 bekle(lambda: onde() != PAKET, 'resim seçici ikinci kez açılmadı')
 adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
 bekle(lambda: onde() == PAKET, 'vazgeçince uygulamaya dönülmedi')

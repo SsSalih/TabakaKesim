@@ -102,7 +102,7 @@ def site_ac():
     """Uygulamayı baştan açar, site gelene kadar bekler."""
     global web
     ac()
-    bekle(lambda: sitede('Tabaka & Parça'), 'site açılmadı', 90)
+    bekle(lambda: sitede('Kesim planını çıkar'), 'site açılmadı', 90)
     web = bekle(lambda: next((b for _, c, b in dugumler() if c == 'android.webkit.WebView'), None), 'WebView yok')
 
 adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1')

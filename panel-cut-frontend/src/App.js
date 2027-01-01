@@ -2,15 +2,42 @@ import React, { useState, useEffect, useRef } from 'react';
 import CutSheet from './CutSheet';
 import PhotoImport from './PhotoImport';
 import ExcelImport from './ExcelImport';
+import Icon from './Icon';
+import Sheet, { closeTopSheet } from './Sheet';
 import { convertMessage, fromMm, loadUnit, saveUnit, show, toMm } from './birim';
+import './App.css';
+
+const TABS = [['parts', 'Parçalar'], ['plan', 'Kesim planı'], ['saved', 'Kayıtlar']];
+const EMPTY = { width: '', height: '', count: 1, material: '' };
+
+const loadDark = () => {
+  try {
+    const saved = localStorage.getItem('tema');
+    if (saved) return saved === 'koyu';
+  } catch {
+    // Saklanan ayar okunamazsa cihazın teması kullanılır
+  }
+  return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+};
+
+// Planın hangi ölçülerle hesaplandığını karşılaştırmak için
+const signature = ({ parts, sheet, allowRotate, allowTrim }) => JSON.stringify([
+  parts.map((p) => [Number(p.width), Number(p.height), Number(p.count), p.material || '']),
+  Number(sheet.width), Number(sheet.height), Number(sheet.kerfSize), !!allowRotate, !!allowTrim,
+]);
 
 const App = () => {
   // --- THEME STATE ---
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState(loadDark);
 
   // --- UI STATE ---
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [windowSize, setWindowSize] = useState({ width: window.innerWidth, height: window.innerHeight });
+  const [tab, setTab] = useState('parts');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [withMaterial, setWithMaterial] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [notice, setNotice] = useState('');
+  const widthRef = useRef(null);
   const fileRef = useRef(null);
   const [photo, setPhoto] = useState(null);
   const excelRef = useRef(null);
@@ -21,10 +48,12 @@ const App = () => {
   // --- APP STATE ---
   const [optimizationResult, setOptimizationResult] = useState([]);
   const [activeSheet, setActiveSheet] = useState(0);
+  const [planFor, setPlanFor] = useState('');
   const [parts, setParts] = useState([]);
-  const [newPart, setNewPart] = useState({ width: '', height: '', count: 1, material: '' });
+  const [newPart, setNewPart] = useState(EMPTY);
   const [editingId, setEditingId] = useState(null);
   const [history, setHistory] = useState([]);
+  const [historyError, setHistoryError] = useState(false);
   const [saveName, setSaveName] = useState("");
   // Formdaki değerler seçili birimde, parça listesi her zaman mm
   const [unit, setUnit] = useState(loadUnit);
@@ -34,25 +63,51 @@ const App = () => {
   const [allowRotate, setAllowRotate] = useState(false);
   const [allowTrim, setAllowTrim] = useState(true);
 
-  // --- RESIZE LISTENER ---
   useEffect(() => {
-    const handleResize = () => {
-      setWindowSize({ width: window.innerWidth, height: window.innerHeight });
+    document.documentElement.dataset.theme = darkMode ? 'dark' : 'light';
+  }, [darkMode]);
+
+  const changeTheme = () => {
+    setDarkMode(!darkMode);
+    try {
+      localStorage.setItem('tema', darkMode ? 'acik' : 'koyu');
+    } catch {
+      // Saklanamazsa yalnızca bu oturumda geçerli
+    }
+  };
+
+  // Klavye açılınca ekran daralır: yazılan yere yer kalsın diye alt sekmeler gizlenir
+  useEffect(() => {
+    let width = window.innerWidth;
+    let tallest = window.innerHeight;
+    const onResize = () => {
+      if (window.innerWidth !== width) {
+        width = window.innerWidth;
+        tallest = 0;
+      }
+      tallest = Math.max(tallest, window.innerHeight);
+      setTyping(window.innerHeight < tallest * 0.75);
     };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Android uygulamasında geri tuşu önce açık pencereyi kapatır
+  // Android uygulamasında geri tuşu önce açık pencereyi kapatır, sonra parça listesine döner
   useEffect(() => {
     window.geriTusu = () => {
-      if (!photo && !excel) return false;
-      setPhoto(null);
-      setExcel(null);
+      if (closeTopSheet()) return true;
+      if (tab === 'parts') return false;
+      setTab('parts');
       return true;
     };
     return () => { delete window.geriTusu; };
-  }, [photo, excel]);
+  }, [tab]);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(''), 3000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   // --- HISTORY LOGIC ---
   useEffect(() => {
@@ -62,8 +117,11 @@ const App = () => {
   const fetchHistory = () => {
     fetch('/api/Optimization/history')
       .then(res => res.json())
-      .then(data => setHistory(data))
-      .catch(err => console.error("History fetch failed:", err));
+      .then(data => {
+        setHistory(data);
+        setHistoryError(false);
+      })
+      .catch(() => setHistoryError(true));
   };
 
   const loadHistoryItem = (id) => {
@@ -104,25 +162,24 @@ const App = () => {
           material: p.material || ''
         }));
         setParts(uiParts);
+        handleCancelEdit();
 
         setMessage('');
         // Eski (karışık yerleşimli) kayıtlar yeni kesim mantığıyla baştan hesaplanır
-        if (result.every(r => r.strips)) showResult(result);
+        if (result.every(r => r.strips)) showResult(result, request);
         else send('calculate', request);
       })
-      .catch(err => console.error("Load history failed:", err));
+      .catch(() => setMessage('Kayıt açılamadı. Bağlantıyı kontrol edip yeniden deneyin.'));
   };
 
-  const handleDelete = (e, id) => {
-    e.stopPropagation();
+  const handleDelete = (id) => {
     if (window.confirm("Kaydı silmek istediğinize emin misiniz?")) {
       fetch(`/api/Optimization/history/${id}`, { method: 'DELETE' })
         .then(res => {
-          if (res.ok) {
-            fetchHistory();
-          }
+          if (!res.ok) throw new Error();
+          fetchHistory();
         })
-        .catch(err => console.error("Delete failed:", err));
+        .catch(() => setMessage('Kayıt silinemedi. Yeniden deneyin.'));
     }
   };
 
@@ -137,32 +194,46 @@ const App = () => {
     saveUnit(next);
   };
 
-  const handleSavePart = () => {
-    if (newPart.width && newPart.height && newPart.count) {
-      const part = { ...newPart, width: toMm(newPart.width, unit), height: toMm(newPart.height, unit) };
-      if (editingId) {
-        setParts(parts.map(p => p.id === editingId ? { ...part, id: editingId } : p));
-        setEditingId(null);
-      } else {
-        setParts([...parts, { ...part, id: Date.now() }]);
-      }
-      setNewPart({ width: '', height: '', count: 1, material: '' });
+  const handleSavePart = (e) => {
+    e.preventDefault();
+    const count = Number(newPart.count);
+    if (!(Number(newPart.width) > 0 && Number(newPart.height) > 0 && count >= 1 && Number.isInteger(count))) {
+      setMessage('Parçanın enini, boyunu ve adedini yazın.');
+      return;
     }
+    const part = { ...newPart, width: toMm(newPart.width, unit), height: toMm(newPart.height, unit) };
+    if (editingId) {
+      setParts(parts.map(p => p.id === editingId ? { ...part, id: editingId } : p));
+      handleCancelEdit();
+    } else {
+      setParts([...parts, { ...part, id: Date.now() }]);
+      // Malzeme alanı açıkken aynı malzemeden devam edilir
+      setNewPart({ ...EMPTY, material: newPart.material });
+    }
+    setMessage('');
+    widthRef.current.focus();
   };
 
   const handleEditClick = (part) => {
     setNewPart({ width: fromMm(part.width, unit), height: fromMm(part.height, unit), count: part.count, material: part.material || '' });
+    setWithMaterial(!!part.material);
     setEditingId(part.id);
+    widthRef.current.focus();
   };
 
   const handleCancelEdit = () => {
-    setNewPart({ width: '', height: '', count: 1, material: '' });
+    setNewPart(EMPTY);
+    setWithMaterial(false);
     setEditingId(null);
   };
 
-  const showResult = (data) => {
+  const stepCount = (by) => setNewPart({ ...newPart, count: Math.max(1, (Math.floor(Number(newPart.count)) || 0) + by) });
+
+  const showResult = (data, request) => {
     setOptimizationResult(data);
     setActiveSheet(0);
+    setPlanFor(signature(request));
+    setTab('plan');
   };
 
   const buildRequest = (list, sheet) => ({
@@ -196,7 +267,7 @@ const App = () => {
         // Sunucunun kendi açıklaması düz yazıdır; JSON ise teknik hatadır
         throw new Error(text && !text.startsWith('{') ? convertMessage(text, unit) : 'Ölçüler hesaplanamadı. Değerleri kontrol edin.');
       }
-      showResult(await res.json());
+      showResult(await res.json(), payload.request || payload);
       return true;
     } catch (err) {
       setMessage(err instanceof TypeError ? 'Sunucuya ulaşılamadı.' : err.message);
@@ -208,22 +279,24 @@ const App = () => {
 
   const calculate = (list, sheet) => {
     if (list.length === 0) {
-      setMessage('Önce parça ekleyin veya ölçü listesinin resmini seçin.');
+      setMessage('Önce parça ekleyin.');
       return;
     }
     send('calculate', buildRequest(list, sheet));
   };
 
-  const handleManualSave = async () => {
+  const handleManualSave = async (e) => {
+    e.preventDefault();
     if (!saveName.trim()) return;
     if (await send('save', { name: saveName.trim(), request: buildRequest(parts) })) {
       fetchHistory();
       setSaveName("");
+      setSaveOpen(false);
+      setNotice('Kaydedildi');
     }
   };
 
-  const handleRemovePart = (e, id) => {
-    e.stopPropagation();
+  const handleRemovePart = (id) => {
     setParts(parts.filter(p => p.id !== id));
     if (editingId === id) handleCancelEdit();
   };
@@ -254,491 +327,238 @@ const App = () => {
     calculate(list);
   };
 
-  // --- THEME DEFINITION ---
-  const theme = {
-    bg: darkMode ? '#121212' : '#f0f2f5',
-    text: darkMode ? '#e0e0e0' : '#333333',
-    panelBg: darkMode ? '#1e1e1e' : '#ffffff',
-    panelBorder: darkMode ? '#333' : '#ddd',
-    inputBg: darkMode ? '#2d2d2d' : '#fff',
-    inputBorder: darkMode ? '#555' : '#ccc',
-    headerBg: darkMode ? '#1f1f1f' : '#ffffff',
-    headerShadow: darkMode ? '0 2px 4px rgba(0,0,0,0.5)' : '0 2px 4px rgba(0,0,0,0.1)',
-    buttonPrimary: '#007bff',
-    buttonText: '#ffffff',
-    textMuted: darkMode ? '#aaaaaa' : '#666666',
-    sheetFill: darkMode ? '#d4c6a1' : '#f4e6c1',
-  };
-
-  const isMobile = windowSize.width < 768;
-
-  // --- STYLES ---
-  const transition = 'background-color 0.4s ease, color 0.4s ease, border-color 0.4s ease, box-shadow 0.4s ease';
-
-  const styles = {
-    container: {
-      height: isMobile ? 'auto' : '100vh',
-      minHeight: '100vh',
-      backgroundColor: theme.bg,
-      color: theme.text,
-      fontFamily: "'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
-      display: 'flex',
-      flexDirection: 'column',
-      overflow: isMobile ? 'visible' : 'hidden',
-      transition
-    },
-    header: {
-      height: '60px',
-      flexShrink: 0,
-      backgroundColor: theme.headerBg,
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: '0 20px',
-      boxShadow: theme.headerShadow,
-      position: 'relative',
-      zIndex: 20,
-      transition
-    },
-    headerTitle: {
-      margin: 0,
-      fontSize: '24px',
-      fontWeight: '600',
-      transition
-    },
-    themeToggle: {
-      position: 'absolute',
-      right: '20px',
-      background: 'none',
-      border: 'none',
-      fontSize: '24px',
-      cursor: 'pointer',
-      padding: '5px',
-      transition
-    },
-    mainContent: {
-      flex: 1,
-      display: 'flex',
-      flexDirection: isMobile ? 'column' : 'row',
-      overflow: 'hidden',
-      position: 'relative',
-      transition
-    },
-    leftPanel: {
-      width: isMobile ? '100%' : '320px',
-      boxSizing: 'border-box',
-      flexShrink: 0,
-      backgroundColor: theme.panelBg,
-      borderRight: isMobile ? 'none' : `1px solid ${theme.panelBorder}`,
-      borderBottom: isMobile ? `1px solid ${theme.panelBorder}` : 'none',
-      padding: '20px',
-      overflowY: 'auto',
-      zIndex: 10,
-      transition
-    },
-    centerPanel: {
-      flex: 1,
-      display: 'flex',
-      flexDirection: 'column',
-      backgroundColor: theme.bg,
-      overflow: 'hidden',
-      position: 'relative',
-      padding: '10px',
-      transition
-    },
-    rightPanel: {
-      flexShrink: 0,
-      width: isMobile ? '100%' : isSidebarOpen ? '250px' : '40px',
-      backgroundColor: theme.panelBg,
-      borderLeft: `1px solid ${theme.panelBorder}`,
-      transition: `width 0.3s ease, ${transition}`,
-      display: 'flex',
-      flexDirection: 'column',
-      overflow: 'hidden',
-      zIndex: 10
-    },
-    sidebarToggleBtn: {
-      width: '100%',
-      height: '40px',
-      background: 'none',
-      border: 'none',
-      cursor: 'pointer',
-      fontSize: '20px',
-      color: theme.text,
-      borderBottom: `1px solid ${theme.panelBorder}`,
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      flexShrink: 0,
-      transition
-    },
-    verticalTextContainer: {
-      flex: 1,
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      writingMode: isMobile ? 'horizontal-tb' : 'vertical-rl',
-      transform: isMobile ? 'none' : 'rotate(180deg)',
-      padding: isMobile ? '10px' : 0,
-      cursor: 'pointer',
-      transition
-    },
-    verticalText: {
-      fontSize: '16px',
-      fontWeight: 'bold',
-      letterSpacing: '2px',
-      whiteSpace: 'nowrap',
-      transition
-    },
-    input: {
-      width: '100%',
-      padding: '8px',
-      borderRadius: '4px',
-      border: `1px solid ${theme.inputBorder}`,
-      backgroundColor: theme.inputBg,
-      color: theme.text,
-      boxSizing: 'border-box',
-      transition
-    },
-    label: {
-      display: 'block',
-      marginBottom: '5px',
-      fontSize: '14px',
-      color: theme.text,
-      transition
-    },
-    button: {
-      padding: '10px 15px',
-      fontSize: '14px',
-      cursor: 'pointer',
-      backgroundColor: theme.buttonPrimary,
-      color: theme.buttonText,
-      border: 'none',
-      borderRadius: '4px',
-      fontWeight: '500',
-      transition: 'opacity 0.2s, background-color 0.4s ease'
-    },
-    listItem: {
-      marginBottom: '0',
-      padding: '10px',
-      borderBottom: `1px solid ${theme.panelBorder}`,
-      display: 'flex',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      cursor: 'pointer',
-      transition
-    },
-    canvasContainer: {
-      flex: 1,
-      width: '100%',
-      height: '100%',
-      backgroundColor: darkMode ? '#121212' : '#e0e0e0',
-      border: `1px solid ${theme.panelBorder}`,
-      borderRadius: '4px',
-      overflow: 'auto',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      transition
-    }
-  };
+  const total = parts.reduce((sum, p) => sum + Number(p.count), 0);
+  const hasPlan = optimizationResult.length > 0;
+  const stale = hasPlan && planFor !== signature(buildRequest(parts));
+  const alertBox = message && (
+    <div role="alert" className="alert">
+      <span>{message}</span>
+      <button type="button" className="icon-btn" aria-label="Uyarıyı kapat" onClick={() => setMessage('')}><Icon name="close" /></button>
+    </div>
+  );
 
   return (
-    <div style={styles.container}>
-      {/* HEADER */}
-      <header style={styles.header}>
-        <img src="/logo.svg" alt="" style={{ width: '38px', height: '38px', marginRight: '10px' }} />
-        <h1 style={styles.headerTitle}>Kesimci</h1>
-        <button
-          onClick={() => setDarkMode(!darkMode)}
-          style={styles.themeToggle}
-          title={darkMode ? "Aydınlık Moda Geç" : "Karanlık Moda Geç"}
-        >
-          {darkMode ? "☀️" : "🌙"}
+    <div className="app" data-tab={tab} data-typing={typing}>
+      <header className="top">
+        <img src="/logo.svg" alt="" />
+        <h1>Kesimci</h1>
+        <button type="button" className="icon-btn" onClick={changeTheme} aria-label={darkMode ? 'Aydınlık görünüme geç' : 'Karanlık görünüme geç'}>
+          <Icon name={darkMode ? 'sun' : 'moon'} />
         </button>
       </header>
 
-      {/* MAIN CONTENT ROW */}
-      <div style={styles.mainContent}>
-
-        {/* LEFT PANEL: INPUT FORM */}
-        <div style={styles.leftPanel}>
-          <h3 style={{ marginTop: 0 }}>Tabaka & Parça</h3>
-
-          <div style={{ marginBottom: '15px' }}>
-            <label style={styles.label} htmlFor="unit">Birim</label>
-            <select id="unit" value={unit} onChange={e => changeUnit(e.target.value)} style={styles.input}>
-              <option value="cm">Santimetre (cm)</option>
-              <option value="mm">Milimetre (mm)</option>
-            </select>
-          </div>
-
-          <div style={{ marginBottom: '15px' }}>
-            <label style={styles.label}>Tabaka Uzun Kenar ({unit})</label>
-            <input
-              type="number"
-              value={sheetWidth}
-              onChange={e => setSheetWidth(e.target.value)}
-              style={styles.input}
-            />
-          </div>
-          <div style={{ marginBottom: '20px' }}>
-            <label style={styles.label}>Tabaka Kısa Kenar ({unit})</label>
-            <input
-              type="number"
-              value={sheetHeight}
-              onChange={e => setSheetHeight(e.target.value)}
-              style={styles.input}
-            />
-          </div>
-
-          <div style={{ marginBottom: '15px' }}>
-            <label style={styles.label} htmlFor="kerf">Testere Payı (mm)</label>
-            <input
-              id="kerf"
-              type="number"
-              min="0"
-              step="0.1"
-              value={kerf}
-              onChange={e => setKerf(e.target.value)}
-              style={styles.input}
-            />
-          </div>
-          <label style={{ ...styles.label, cursor: 'pointer' }}>
-            <input type="checkbox" checked={allowRotate} onChange={e => setAllowRotate(e.target.checked)} />
-            {' '}Parçalar döndürülebilir (desensiz malzeme)
-          </label>
-          <label style={{ ...styles.label, cursor: 'pointer' }}>
-            <input type="checkbox" checked={allowTrim} onChange={e => setAllowTrim(e.target.checked)} />
-            {' '}Bant artığından dar parça da çıkar (ek kesim)
-          </label>
-
-          <hr style={{ borderColor: theme.panelBorder, margin: '20px 0' }} />
-
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            aria-label="Ölçü listesi resmi"
-            style={{ display: 'none' }}
-            onChange={e => {
-              if (e.target.files[0]) setPhoto(e.target.files[0]);
-              e.target.value = '';
-            }}
-          />
-          <button onClick={() => fileRef.current.click()} style={{ ...styles.button, width: '100%', marginBottom: '8px', backgroundColor: '#6f42c1' }}>
-            📷 Resimden ölçü oku
+      <nav className="tabs" aria-label="Bölümler">
+        {TABS.map(([key, name]) => (
+          <button key={key} type="button" className={`tab-${key}`} aria-current={tab === key ? 'page' : undefined} onClick={() => setTab(key)}>
+            <Icon name={key} />
+            <span>{name}</span>
+            {key === 'parts' && total > 0 && <b className="badge">{total}</b>}
           </button>
-          <input
-            ref={excelRef}
-            type="file"
-            accept=".csv,.xlsx,.xls"
-            aria-label="Kesim listesi dosyası"
-            style={{ display: 'none' }}
-            onChange={e => {
-              if (e.target.files[0]) setExcel(e.target.files[0]);
-              e.target.value = '';
-            }}
-          />
-          <button onClick={() => excelRef.current.click()} style={{ ...styles.button, width: '100%', marginBottom: '15px', backgroundColor: '#1d6f42' }}>
-            📄 Excel'den kesim listesi ekle
-          </button>
+        ))}
+      </nav>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
-            <div>
-              <label style={styles.label}>En ({unit})</label>
-              <input
-                aria-label="Parça eni"
-                type="number"
-                value={newPart.width}
-                onChange={e => setNewPart({ ...newPart, width: e.target.value })}
-                style={styles.input}
-              />
-            </div>
-            <div>
-              <label style={styles.label}>Boy ({unit})</label>
-              <input
-                aria-label="Parça boyu"
-                type="number"
-                value={newPart.height}
-                onChange={e => setNewPart({ ...newPart, height: e.target.value })}
-                style={styles.input}
-              />
-            </div>
-          </div>
-          <div style={{ marginBottom: '10px' }}>
-            <label style={styles.label}>Adet</label>
-            <input
-              type="number"
-              value={newPart.count}
-              onChange={e => setNewPart({ ...newPart, count: e.target.value })}
-              style={styles.input}
-            />
-          </div>
-
-          <div style={{ marginBottom: '10px' }}>
-            <label style={styles.label} htmlFor="material">Malzeme (isteğe bağlı)</label>
-            <input
-              id="material"
-              type="text"
-              list="materials"
-              placeholder="Örn: Beyaz 18 mm"
-              value={newPart.material}
-              onChange={e => setNewPart({ ...newPart, material: e.target.value })}
-              style={styles.input}
-            />
-            <datalist id="materials">
-              {[...new Set(parts.map(p => p.material).filter(Boolean))].map(m => <option key={m} value={m} />)}
-            </datalist>
-          </div>
-
-          <div style={{ display: 'flex', gap: '10px', marginBottom: '20px' }}>
-            <button
-              onClick={handleSavePart}
-              style={{ ...styles.button, flex: 1, backgroundColor: editingId ? '#ffc107' : '#28a745', color: editingId ? '#000' : '#fff' }}
-            >
-              {editingId ? 'Güncelle' : 'Ekle'}
+      <main>
+        <section className="pane pane-parts" aria-label="Parçalar">
+          <div className="scroll">
+            <button type="button" className="sheet-summary" onClick={() => setSettingsOpen(true)}>
+              <span>
+                <small>Tabaka</small>
+                <strong>{String(sheetWidth).replace('.', ',')} x {String(sheetHeight).replace('.', ',')} {unit}</strong>
+                <small>Testere {String(kerf).replace('.', ',')} mm{allowRotate && ' · döndürülebilir'}</small>
+              </span>
+              <span className="change"><Icon name="settings" />Değiştir</span>
             </button>
-            {editingId && (
-              <button
-                onClick={handleCancelEdit}
-                style={{ ...styles.button, backgroundColor: '#dc3545' }}
-              >
-                İptal
-              </button>
+
+            <form className="card" noValidate onSubmit={handleSavePart}>
+              <h2>{editingId ? 'Parçayı düzenle' : 'Parça ekle'}</h2>
+              <div className="pair">
+                <label>En ({unit})
+                  <input ref={widthRef} aria-label="Parça eni" type="number" inputMode="decimal" step="any" value={newPart.width}
+                    onChange={e => setNewPart({ ...newPart, width: e.target.value })} />
+                </label>
+                <label>Boy ({unit})
+                  <input aria-label="Parça boyu" type="number" inputMode="decimal" step="any" value={newPart.height}
+                    onChange={e => setNewPart({ ...newPart, height: e.target.value })} />
+                </label>
+              </div>
+              {withMaterial && (
+                <label>Malzeme
+                  <input type="text" list="materials" placeholder="Örn: Beyaz 18 mm" value={newPart.material}
+                    onChange={e => setNewPart({ ...newPart, material: e.target.value })} />
+                </label>
+              )}
+              <datalist id="materials">
+                {[...new Set(parts.map(p => p.material).filter(Boolean))].map(m => <option key={m} value={m} />)}
+              </datalist>
+              <div className="add-row">
+                <div className="stepper">
+                  <button type="button" aria-label="Adedi azalt" onClick={() => stepCount(-1)}>−</button>
+                  <input aria-label="Adet" type="number" inputMode="numeric" value={newPart.count}
+                    onChange={e => setNewPart({ ...newPart, count: e.target.value })} />
+                  <button type="button" aria-label="Adedi artır" onClick={() => stepCount(1)}>+</button>
+                  <span>adet</span>
+                </div>
+                <button type="submit" className="btn dark">{editingId ? 'Güncelle' : 'Ekle'}</button>
+              </div>
+              {(!withMaterial || editingId) && (
+                <div className="links">
+                  {!withMaterial && <button type="button" className="link" onClick={() => setWithMaterial(true)}>+ Malzeme yaz</button>}
+                  {editingId && <button type="button" className="link" onClick={handleCancelEdit}>Vazgeç</button>}
+                </div>
+              )}
+            </form>
+
+            <div className="pair imports">
+              <button type="button" className="btn" onClick={() => fileRef.current.click()}><Icon name="camera" />Resimden oku</button>
+              <button type="button" className="btn" onClick={() => excelRef.current.click()}><Icon name="file" />Excel'den ekle</button>
+            </div>
+            <input ref={fileRef} type="file" accept="image/*" aria-label="Ölçü listesi resmi" hidden
+              onChange={e => {
+                if (e.target.files[0]) setPhoto(e.target.files[0]);
+                e.target.value = '';
+              }} />
+            <input ref={excelRef} type="file" accept=".csv,.xlsx,.xls" aria-label="Kesim listesi dosyası" hidden
+              onChange={e => {
+                if (e.target.files[0]) setExcel(e.target.files[0]);
+                e.target.value = '';
+              }} />
+
+            {parts.length === 0 ? (
+              <p className="empty">Kesilecek parçaları yazın ya da ölçü listesinin resmini çekin.</p>
+            ) : (
+              <>
+                <div className="list-head">
+                  <h2>{total} parça</h2>
+                  <button type="button" className="link danger" onClick={handleClearParts}>Hepsini sil</button>
+                </div>
+                <ul className="list">
+                  {parts.map(p => (
+                    <li key={p.id} className={editingId === p.id ? 'active' : undefined}>
+                      <button type="button" className="row" onClick={() => handleEditClick(p)}>
+                        <b className="count">{p.count}</b>
+                        <span>
+                          <strong>{show(p.width, unit)}x{show(p.height, unit)} {unit}</strong>
+                          {p.material && <small>{p.material}</small>}
+                        </span>
+                      </button>
+                      <button type="button" className="icon-btn danger" aria-label="Parçayı sil" onClick={() => handleRemovePart(p.id)}><Icon name="trash" /></button>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </div>
-
-          <div style={{ maxHeight: '240px', overflowY: 'auto', marginBottom: '20px', border: `1px solid ${theme.panelBorder}`, borderRadius: '4px', padding: '10px' }}>
-            <div style={{ fontSize: '12px', color: theme.textMuted, marginBottom: '5px' }}>
-              Eklenen Parçalar ({parts.reduce((acc, p) => acc + Number(p.count), 0)}):
-              {parts.length > 0 && <button onClick={handleClearParts} style={{ background: 'none', border: 'none', color: '#dc3545', cursor: 'pointer', fontSize: '12px' }}>Hepsini sil</button>}
-            </div>
-            {parts.map(p => (
-              <div
-                key={p.id}
-                onClick={() => handleEditClick(p)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  padding: '4px 8px',
-                  fontSize: '13px',
-                  cursor: 'pointer',
-                  backgroundColor: editingId === p.id ? (darkMode ? '#333' : '#e9ecef') : 'transparent',
-                  borderRadius: '2px',
-                  marginBottom: '2px'
-                }}
-              >
-                <span style={{ flex: 1 }}>{p.count} adet - {show(p.width, unit)}x{show(p.height, unit)} {unit} {editingId === p.id && <b>(Dz)</b>}
-                  {p.material && <span style={{ display: 'block', fontSize: '11px', color: theme.textMuted }}>{p.material}</span>}
-                </span>
-                <button aria-label="Parçayı sil" onClick={e => handleRemovePart(e, p.id)} style={{ background: 'none', border: 'none', color: '#dc3545', fontSize: '18px', lineHeight: 1, cursor: 'pointer' }}>×</button>
-              </div>
-            ))}
+          <div className="action">
+            <button type="button" className="btn primary" onClick={() => calculate(parts)} disabled={busy || parts.length === 0}>
+              {busy ? 'Hesaplanıyor…' : 'Kesim planını çıkar'}
+            </button>
           </div>
+        </section>
 
-          <button onClick={() => calculate(parts)} disabled={busy} style={{ ...styles.button, width: '100%', marginBottom: '20px' }}>
-            {busy ? 'Hesaplanıyor…' : 'Hesapla ve Çiz'}
-          </button>
-
-          <div style={{ borderTop: `1px solid ${theme.panelBorder}`, paddingTop: '15px' }}>
-            <label style={styles.label}>Kayıt Adı:</label>
-            <div style={{ display: 'flex', gap: '5px' }}>
-              <input
-                type="text"
-                placeholder="Örn: Mutfak Dolabı"
-                value={saveName}
-                onChange={e => setSaveName(e.target.value)}
-                style={styles.input}
-              />
-              <button
-                onClick={handleManualSave}
-                disabled={!saveName.trim()}
-                style={{ ...styles.button, backgroundColor: saveName.trim() ? '#17a2b8' : theme.panelBorder, cursor: saveName.trim() ? 'pointer' : 'not-allowed' }}
-              >
-                Kaydet
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* CENTER PANEL: CANVAS AREA */}
-        <div style={styles.centerPanel}>
-          {message && (
-            <div role="alert" style={{ padding: '10px', marginBottom: '8px', borderRadius: '4px', backgroundColor: '#f8d7da', color: '#842029' }}>{message}</div>
-          )}
-          {optimizationResult.length === 0 ? (
-            <div style={{ margin: 'auto', textAlign: 'center', color: theme.textMuted, padding: '20px' }}>
-              <p>Parçaları elle ekleyin veya ölçü listesinin resmini seçin.</p>
-              <p>Tabaka önce enlere göre boydan boya bantlara, sonra bantlar boylara kesilir.</p>
+        <section className="pane pane-plan" aria-label="Kesim planı">
+          {!hasPlan ? (
+            <div className="empty big">
+              <Icon name="plan" />
+              <p>Henüz kesim planı yok. Parçaları ekleyip "Kesim planını çıkar" düğmesine basın.</p>
+              <button type="button" className="btn dark only-phone" onClick={() => setTab('parts')}>Parça ekle</button>
             </div>
           ) : (
             <>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', flexShrink: 0, maxHeight: '130px', overflowY: 'auto' }}>
-                {optimizationResult.map((r, i) => (
-                  <button
-                    key={i}
-                    aria-pressed={i === activeSheet}
-                    onClick={() => setActiveSheet(i)}
-                    style={{ ...styles.button, padding: '8px 12px', backgroundColor: i === activeSheet ? '#007bff' : '#6c757d' }}
-                  >
-                    Tabaka {i + 1} ({r.layout.length} parça){r.material && <span style={{ display: 'block', fontSize: '11px', fontWeight: 400 }}>{r.material}</span>}
-                  </button>
-                ))}
+              {stale && (
+                <div className="stale">
+                  <span>Liste değişti, plan eski.</span>
+                  <button type="button" className="btn dark" disabled={busy || parts.length === 0} onClick={() => calculate(parts)}>Yenile</button>
+                </div>
+              )}
+              <div className="plan-head">
+                <div className="chips">
+                  {optimizationResult.map((r, i) => (
+                    <button key={i} type="button" aria-pressed={i === activeSheet} onClick={() => setActiveSheet(i)}>
+                      <strong>Tabaka {i + 1}</strong>
+                      <small>{r.layout.length} parça{r.material && ` · ${r.material}`}</small>
+                    </button>
+                  ))}
+                </div>
+                <button type="button" className="btn" disabled={parts.length === 0} onClick={() => { setMessage(''); setSaveOpen(true); }}><Icon name="saved" />Kaydet</button>
               </div>
-              <CutSheet result={optimizationResult[activeSheet]} unit={unit} theme={theme} styles={styles} isMobile={isMobile} />
+              <CutSheet result={optimizationResult[activeSheet]} unit={unit}
+                onNextSheet={activeSheet < optimizationResult.length - 1 ? () => setActiveSheet(activeSheet + 1) : undefined} />
             </>
           )}
-        </div>
+        </section>
 
-        {/* RIGHT PANEL: COLLAPSIBLE HISTORY */}
-        <div style={styles.rightPanel}>
-          <button
-            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            style={styles.sidebarToggleBtn}
-            title={isSidebarOpen ? "Gizle" : "Göster"}
-          >
-            ⋮
-          </button>
-
-          {!isSidebarOpen ? (
-            <div onClick={() => setIsSidebarOpen(true)} style={styles.verticalTextContainer}>
-              <span style={styles.verticalText}>KAYDEDİLENLER</span>
-            </div>
-          ) : (
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-              <h4 style={{ margin: '10px 0', textAlign: 'center' }}>Kaydedilenler</h4>
-              <ul style={{ padding: 0, listStyle: 'none', flex: 1, overflowY: 'auto' }}>
-                {history.map(h => (
-                  <li
-                    key={h.id}
-                    style={styles.listItem}
-                    onClick={() => loadHistoryItem(h.id)}
-                  >
-                    <span style={{ fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '170px' }} title={h.summary}>
-                      {h.summary}
+        <section className="pane pane-saved" aria-label="Kayıtlar">
+          <div className="scroll">
+            <div className="list-head"><h2>Kayıtlar</h2></div>
+            {historyError && (
+              <div className="empty">
+                <p>Kayıtlar alınamadı.</p>
+                <button type="button" className="btn" onClick={fetchHistory}>Yeniden dene</button>
+              </div>
+            )}
+            {!historyError && history.length === 0 && <p className="empty">Kayıt yok. Kesim planını çıkarınca "Kaydet" ile saklayabilirsiniz.</p>}
+            <ul className="list">
+              {history.map(h => (
+                <li key={h.id}>
+                  <button type="button" className="row" onClick={() => loadHistoryItem(h.id)}>
+                    <span>
+                      <strong>{h.summary}</strong>
+                      {h.date && <small>{new Date(h.date).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}</small>}
                     </span>
-                    <button
-                      onClick={(e) => handleDelete(e, h.id)}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0', flexShrink: 0 }}
-                      title="Sil"
-                    >
-                      <img src="/trash.png" alt="Sil" style={{ height: '18px', width: 'auto', opacity: 0.7 }} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
+                  </button>
+                  <button type="button" className="icon-btn danger" aria-label={`${h.summary} kaydını sil`} onClick={() => handleDelete(h.id)}><Icon name="trash" /></button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      </main>
 
-      </div>
-      {excel && (
-        <ExcelImport file={excel} unit={unit} hasParts={parts.length > 0} theme={theme} styles={styles} onClose={() => setExcel(null)} onAccept={handleExcelAccept} />
+      {!saveOpen && alertBox}
+      <div role="status" className="notice">{notice}</div>
+
+      {settingsOpen && (
+        <Sheet title="Tabaka ayarları" onClose={() => setSettingsOpen(false)}>
+          <div className="segment" role="group" aria-label="Birim">
+            {[['cm', 'Santimetre'], ['mm', 'Milimetre']].map(([key, name]) => (
+              <button key={key} type="button" aria-pressed={unit === key} onClick={() => unit !== key && changeUnit(key)}>{name}</button>
+            ))}
+          </div>
+          <div className="pair">
+            <label>Uzun kenar ({unit})
+              <input type="number" inputMode="decimal" step="any" value={sheetWidth} onChange={e => setSheetWidth(e.target.value)} />
+            </label>
+            <label>Kısa kenar ({unit})
+              <input type="number" inputMode="decimal" step="any" value={sheetHeight} onChange={e => setSheetHeight(e.target.value)} />
+            </label>
+          </div>
+          <label>Testere payı (mm)
+            <input type="number" inputMode="decimal" min="0" step="0.1" value={kerf} onChange={e => setKerf(e.target.value)} />
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={allowRotate} onChange={e => setAllowRotate(e.target.checked)} />
+            <span>Parçalar döndürülebilir<small>Desensiz malzemede fireyi azaltır</small></span>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={allowTrim} onChange={e => setAllowTrim(e.target.checked)} />
+            <span>Bant artığından dar parça çıkar<small>Ek kesim gerektirir</small></span>
+          </label>
+          <button type="button" className="btn primary" onClick={() => setSettingsOpen(false)}>Tamam</button>
+        </Sheet>
       )}
-      {photo && (
-        <PhotoImport file={photo} theme={theme} styles={styles} isMobile={isMobile} onClose={() => setPhoto(null)} onAccept={handlePhotoAccept} />
+      {saveOpen && (
+        <Sheet title="Planı kaydet" onClose={() => setSaveOpen(false)}>
+          <form onSubmit={handleManualSave}>
+            <label>Kayıt adı
+              <input type="text" autoFocus placeholder="Örn: Mutfak dolabı" value={saveName} onChange={e => setSaveName(e.target.value)} />
+            </label>
+            {alertBox}
+            <button type="submit" className="btn primary" disabled={busy || !saveName.trim()}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
+          </form>
+        </Sheet>
       )}
+      {excel && <ExcelImport file={excel} unit={unit} hasParts={parts.length > 0} onClose={() => setExcel(null)} onAccept={handleExcelAccept} />}
+      {photo && <PhotoImport file={photo} onClose={() => setPhoto(null)} onAccept={handlePhotoAccept} />}
     </div>
   );
 };

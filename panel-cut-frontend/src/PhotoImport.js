@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { readPhoto } from './ocr';
+import Icon from './Icon';
+import Sheet from './Sheet';
 
 // Resmi okur, bulunan ölçüleri düzeltilebilir liste olarak gösterir.
-const PhotoImport = ({ file, theme, styles, isMobile, onClose, onAccept }) => {
+const PhotoImport = ({ file, onClose, onAccept }) => {
   const [url, setUrl] = useState(null);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
@@ -45,70 +47,52 @@ const PhotoImport = ({ file, theme, styles, isMobile, onClose, onAccept }) => {
     count: Number(r.adet),
   })));
 
-  const cell = { ...styles.input, padding: '6px' };
-  const grid = { display: 'grid', gridTemplateColumns: '1fr 1fr 64px 36px', gap: '6px', alignItems: 'center' };
-
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px' }}>
-      <div role="dialog" aria-label="Resimden ölçü oku" style={{ background: theme.panelBg, color: theme.text, borderRadius: '8px', width: '100%', maxWidth: '1000px', maxHeight: '100%', overflowY: 'auto', padding: '16px', boxSizing: 'border-box' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3 style={{ margin: 0 }}>Resimden ölçü oku</h3>
-          <button onClick={onClose} style={{ ...styles.button, backgroundColor: '#6c757d' }}>Kapat</button>
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: '16px', marginTop: '12px' }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            {url && <img src={url} alt="Seçilen ölçü listesi" style={{ width: '100%', maxHeight: isMobile ? '35vh' : '65vh', objectFit: 'contain', background: '#8882' }} />}
-          </div>
-
-          <div style={{ flex: 1, minWidth: 0 }}>
-            {error && <p role="alert" style={{ color: '#dc3545' }}>{error}</p>}
-            {!rows && !error && (
-              <>
-                <p>Yazılar okunuyor… %{Math.round(progress * 100)}</p>
-                <progress value={progress} max="1" style={{ width: '100%' }} />
-              </>
-            )}
-            {rows && (
-              <>
-                <p style={{ marginTop: 0 }}>
-                  {rows.length > 0
-                    ? `${rows.length} ölçü bulundu. Kesmeden önce resimle tek tek karşılaştırın, yanlış varsa düzeltin.`
-                    : 'Ölçü bulunamadı. Daha yakından ve net çekilmiş bir resim deneyin veya elle ekleyin.'}
-                </p>
-                <div style={{ display: 'flex', gap: '8px', marginBottom: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <label>Birim{' '}
-                    <select value={unit} onChange={(e) => setUnit(e.target.value)} style={{ ...styles.input, width: 'auto' }}>
-                      <option value="mm">mm</option>
-                      <option value="cm">cm</option>
-                    </select>
-                  </label>
-                  <button onClick={swap} style={{ ...styles.button, padding: '8px 10px', backgroundColor: '#6c757d' }}>En ⇄ Boy değiştir</button>
+    <Sheet title="Resimden ölçü oku" wide onClose={onClose}>
+      <div className="photo">
+        {url && <img src={url} alt="Seçilen ölçü listesi" />}
+        <div>
+          {error && <p role="alert" className="alert">{error}</p>}
+          {!rows && !error && (
+            <>
+              <p>Yazılar okunuyor… %{Math.round(progress * 100)}</p>
+              <progress value={progress} max="1" />
+            </>
+          )}
+          {rows && (
+            <>
+              <p>
+                {rows.length > 0
+                  ? `${rows.length} ölçü bulundu. Kesmeden önce resimle tek tek karşılaştırın, yanlış varsa düzeltin.`
+                  : 'Ölçü bulunamadı. Daha yakından ve net çekilmiş bir resim deneyin veya elle ekleyin.'}
+              </p>
+              <div className="photo-tools">
+                <div className="segment" role="group" aria-label="Birim">
+                  {['mm', 'cm'].map((u) => <button key={u} type="button" aria-pressed={unit === u} onClick={() => setUnit(u)}>{u}</button>)}
                 </div>
-                <div style={{ ...grid, fontSize: '13px', color: theme.textMuted, marginBottom: '4px' }}>
-                  <span>En ({unit})</span><span>Boy ({unit})</span><span>Adet</span><span />
+                <button type="button" className="btn" onClick={swap}><Icon name="swap" />En ve boyu değiştir</button>
+              </div>
+              <div className="ocr-row muted"><span>En ({unit})</span><span>Boy ({unit})</span><span>Adet</span><span /></div>
+              {rows.map((r) => (
+                <div key={r.key} className="ocr-row" title={r.kaynak && `Okunan: ${r.kaynak}`} data-emin={r.emin}>
+                  <input aria-label="En" type="number" inputMode="decimal" value={r.en} onChange={(e) => change(r.key, 'en', e.target.value)} />
+                  <input aria-label="Boy" type="number" inputMode="decimal" value={r.boy} onChange={(e) => change(r.key, 'boy', e.target.value)} />
+                  <input aria-label="Adet" type="number" inputMode="numeric" value={r.adet} onChange={(e) => change(r.key, 'adet', e.target.value)} />
+                  <button type="button" className="icon-btn danger" aria-label="Satırı sil" onClick={() => setRows(rows.filter((x) => x.key !== r.key))}><Icon name="trash" /></button>
                 </div>
-                {rows.map((r) => (
-                  <div key={r.key} title={r.kaynak && `Okunan: ${r.kaynak}`} data-emin={r.emin} style={{ ...grid, marginBottom: '6px', outline: r.emin ? 'none' : '2px solid #ffc107', borderRadius: '4px' }}>
-                    <input aria-label="En" type="number" value={r.en} onChange={(e) => change(r.key, 'en', e.target.value)} style={cell} />
-                    <input aria-label="Boy" type="number" value={r.boy} onChange={(e) => change(r.key, 'boy', e.target.value)} style={cell} />
-                    <input aria-label="Adet" type="number" value={r.adet} onChange={(e) => change(r.key, 'adet', e.target.value)} style={cell} />
-                    <button aria-label="Satırı sil" onClick={() => setRows(rows.filter((x) => x.key !== r.key))} style={{ ...styles.button, padding: '6px', backgroundColor: '#dc3545' }}>×</button>
-                  </div>
-                ))}
-                {rows.some((r) => !r.emin) && <p style={{ fontSize: '13px' }}>Sarı çerçeveli satırlar net okunamadı, özellikle kontrol edin.</p>}
-                <button onClick={addRow} style={{ ...styles.button, backgroundColor: '#6c757d', width: '100%', marginBottom: '8px' }}>Satır ekle</button>
-                <button onClick={accept} disabled={!ready} style={{ ...styles.button, backgroundColor: ready ? '#28a745' : theme.panelBorder, width: '100%' }}>Listeye ekle ve hesapla</button>
-                <details style={{ marginTop: '10px', fontSize: '13px' }}>
-                  <summary>Okunan yazının tamamı</summary>
-                  <pre style={{ whiteSpace: 'pre-wrap' }}>{text}</pre>
-                </details>
-              </>
-            )}
-          </div>
+              ))}
+              {rows.some((r) => !r.emin) && <p className="warn">Sarı satırlar net okunamadı, özellikle kontrol edin.</p>}
+              <button type="button" className="link" onClick={addRow}>+ Satır ekle</button>
+              <button type="button" className="btn primary" onClick={accept} disabled={!ready}>Listeye ekle ve hesapla</button>
+              <details>
+                <summary>Okunan yazının tamamı</summary>
+                <pre>{text}</pre>
+              </details>
+            </>
+          )}
         </div>
       </div>
-    </div>
+    </Sheet>
   );
 };
 

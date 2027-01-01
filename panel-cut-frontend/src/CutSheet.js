@@ -1,22 +1,57 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Line, Text, Group, Arrow } from 'react-konva';
 import { describeStep, show } from './birim';
+import Icon from './Icon';
+import Sheet from './Sheet';
 
 const PHASES = { rip: '1. EN: bantları ayır', cross: '2. BOY: bantları kes' };
 
+const StepList = ({ steps, index, unit, onPick }) => {
+  const activeRef = useRef(null);
+
+  // Yalnızca listenin içinde kaydır, sayfa yerinden oynamasın
+  useEffect(() => {
+    const row = activeRef.current;
+    if (row) row.parentNode.scrollTop = row.offsetTop - row.parentNode.clientHeight / 2;
+  }, [index]);
+
+  const len = (v) => `${show(v, unit)} ${unit}`;
+  return (
+    <div className="steps">
+      {steps.map((item, i) => {
+        const phase = item.phase === 'trim' ? 'cross' : item.phase;
+        const before = i > 0 && (steps[i - 1].phase === 'trim' ? 'cross' : steps[i - 1].phase);
+        return (
+          <React.Fragment key={item.stepNumber}>
+            {phase !== before && PHASES[phase] && <h3>{PHASES[phase]}</h3>}
+            <button type="button" ref={i === index ? activeRef : null} aria-current={i === index ? 'step' : undefined}
+              className={i < index ? 'done' : undefined} onClick={() => onPick(i)}>
+              {item.stepNumber}. {item.phase === 'start' ? 'Plakayı koy'
+                : item.phase === 'rip' ? `Boydan boya ${len(item.measure)} (${item.stripNumber}. bant)`
+                : item.phase === 'trim' ? `${item.stripNumber}. bant: ${len(item.measure)}'ye daralt`
+                : `${item.stripNumber}. bant: ${len(item.measure)}`}
+            </button>
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+};
+
 // Tek tabakanın çizimi ve kesim adımları
-const CutSheet = ({ result, unit, theme, styles, isMobile }) => {
+const CutSheet = ({ result, unit, onNextSheet }) => {
+  const [listOpen, setListOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [box, setBox] = useState({ width: 600, height: 400 });
   const boxRef = useRef(null);
-  const activeRef = useRef(null);
 
   const { steps, layout, strips, offcuts, sheet } = result;
-  const step = steps[index];
   const last = steps.length - 1;
+  // Daha az adımlı tabakaya geçildiği anda sıra henüz başa alınmamış olabilir
+  const step = steps[Math.min(index, last)];
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setIndex(0);
     setPlaying(false);
   }, [result]);
@@ -41,18 +76,12 @@ const CutSheet = ({ result, unit, theme, styles, isMobile }) => {
     return () => clearTimeout(timer);
   }, [playing, index, last]);
 
-  // Yalnızca listenin içinde kaydır, sayfa yerinden oynamasın
-  useEffect(() => {
-    const row = activeRef.current;
-    if (row) row.parentNode.scrollTop = row.offsetTop - row.parentNode.clientHeight / 2;
-  }, [index]);
-
   const go = (i) => {
     setPlaying(false);
     setIndex(Math.max(0, Math.min(last, i)));
   };
 
-  const scale = Math.max(0.02, Math.min((box.width - 24) / sheet.width, (box.height - 24) / sheet.height));
+  const scale = Math.max(0.02, Math.min((box.width - 8) / sheet.width, (box.height - 8) / sheet.height));
   const s = (v) => v * scale;
   const len = (v) => show(v, unit);
   const done = (number) => step.stepNumber >= number;
@@ -64,7 +93,7 @@ const CutSheet = ({ result, unit, theme, styles, isMobile }) => {
     const upright = w < 46 && h > w; // dar parçada yazıyı dik yaz
     const along = upright ? h : w, across = upright ? w : h;
     const size = Math.min(15, across * 0.45, along / (text.length * 0.6));
-    if (size < 6) return null;
+    if (size < 7) return null;
     return (
       <Text key={key} x={s(part.x)} y={upright ? s(part.y) + h : s(part.y)} rotation={upright ? -90 : 0}
         width={along} height={across} align="center" verticalAlign="middle" text={text} fontSize={size}
@@ -73,33 +102,19 @@ const CutSheet = ({ result, unit, theme, styles, isMobile }) => {
   };
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', padding: '8px 0' }}>
-        <button aria-label="Önceki adım" onClick={() => go(index - 1)} disabled={index === 0} style={{ ...styles.button, padding: '8px 14px', opacity: index === 0 ? 0.5 : 1 }}>◀</button>
-        <span style={{ fontSize: '14px' }}>Adım {index + 1} / {steps.length}</span>
-        <button aria-label="Sonraki adım" onClick={() => go(index + 1)} disabled={allDone} style={{ ...styles.button, padding: '8px 14px', opacity: allDone ? 0.5 : 1 }}>▶</button>
-        <button
-          onClick={() => {
-            if (allDone) setIndex(0);
-            setPlaying(!playing);
-          }}
-          style={{ ...styles.button, padding: '8px 14px', backgroundColor: '#28a745' }}
-        >{playing ? 'Durdur' : 'Oynat'}</button>
-        <button onClick={() => go(last)} style={{ ...styles.button, padding: '8px 14px', backgroundColor: '#6c757d' }}>Sonuç</button>
-        <span style={{ fontSize: '14px', marginLeft: 'auto' }}>
-          Kesilen {finishedCount}/{layout.length} parça · Fire %{String(result.wastePercent).replace('.', ',')}
-        </span>
-      </div>
+    <div className="cut">
+      <div className="cut-main">
+        <div className="progress">
+          <span>Adım {index + 1} / {steps.length}</span>
+          <span>{finishedCount}/{layout.length} parça hazır</span>
+          <span>Fire %{String(result.wastePercent).replace('.', ',')}</span>
+          <progress aria-hidden="true" value={index + 1} max={steps.length} />
+        </div>
 
-      <div aria-live="polite" style={{ padding: '10px', marginBottom: '8px', borderRadius: '4px', backgroundColor: theme.panelBg, border: `1px solid ${theme.panelBorder}`, fontSize: '17px', fontWeight: 600 }}>
-        {describeStep(step, result, unit)}
-      </div>
-
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: '8px' }}>
-        <div ref={boxRef} style={{ ...styles.canvasContainer, flex: isMobile ? 'none' : 1, height: isMobile ? '300px' : 'auto', minWidth: 0 }}>
+        <div ref={boxRef} className="canvas">
           <Stage width={s(sheet.width) + 8} height={s(sheet.height) + 8}>
             <Layer x={4} y={4}>
-              <Rect width={s(sheet.width)} height={s(sheet.height)} fill={theme.sheetFill} stroke="#333" strokeWidth={2} />
+              <Rect width={s(sheet.width)} height={s(sheet.height)} fill="#f4e6c1" stroke="#333" strokeWidth={2} />
 
               {/* Ayrılan bantlar */}
               {strips.map((b) => (
@@ -141,31 +156,31 @@ const CutSheet = ({ result, unit, theme, styles, isMobile }) => {
           </Stage>
         </div>
 
-        <div style={{ position: 'relative', width: isMobile ? '100%' : '270px', maxHeight: isMobile ? '320px' : 'none', boxSizing: 'border-box', overflowY: 'auto', flexShrink: 0, border: `1px solid ${theme.panelBorder}`, borderRadius: '4px', backgroundColor: theme.panelBg }}>
-          {steps.map((item, i) => {
-            const phase = item.phase === 'trim' ? 'cross' : item.phase;
-            const before = i > 0 && (steps[i - 1].phase === 'trim' ? 'cross' : steps[i - 1].phase);
-            return (
-              <React.Fragment key={item.stepNumber}>
-                {phase !== before && PHASES[phase] && (
-                  <div style={{ padding: '8px 10px', fontSize: '12px', fontWeight: 700, color: theme.textMuted }}>{PHASES[phase]}</div>
-                )}
-                <button
-                  ref={i === index ? activeRef : null}
-                  aria-current={i === index ? 'step' : undefined}
-                  onClick={() => go(i)}
-                  style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', padding: '7px 10px', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit', color: i === index ? '#fff' : theme.text, backgroundColor: i === index ? '#007bff' : 'transparent', opacity: i < index ? 0.6 : 1 }}
-                >
-                  {item.stepNumber}. {item.phase === 'start' ? 'Plakayı koy'
-                    : item.phase === 'rip' ? `Boydan boya ${len(item.measure)} ${unit} (${item.stripNumber}. bant)`
-                    : item.phase === 'trim' ? `${item.stripNumber}. bant: ${len(item.measure)} ${unit}'ye daralt`
-                    : `${item.stripNumber}. bant: ${len(item.measure)} ${unit}`}
-                </button>
-              </React.Fragment>
-            );
-          })}
+        <div className="now" aria-live="polite">
+          {step.axis && <strong>{len(step.measure)} <small>{unit}</small></strong>}
+          <p>{describeStep(step, result, unit)}</p>
+        </div>
+
+        <div className="controls">
+          <button type="button" className="btn" aria-label="Önceki adım" onClick={() => go(index - 1)} disabled={index === 0}><Icon name="prev" />Geri</button>
+          <button type="button" className="btn primary" onClick={() => (allDone ? onNextSheet() : go(index + 1))} disabled={allDone && !onNextSheet}>{!allDone ? 'Sonraki adım' : onNextSheet ? 'Sonraki tabaka' : 'Kesim bitti'}{(!allDone || onNextSheet) && <Icon name="next" />}</button>
+        </div>
+        <div className="extras">
+          <button type="button" onClick={() => {
+            if (allDone) setIndex(0);
+            setPlaying(!playing);
+          }}><Icon name={playing ? 'pause' : 'play'} />{playing ? 'Durdur' : 'Oynat'}</button>
+          <button type="button" onClick={() => go(last)}><Icon name="end" />Bitmiş hali</button>
+          <button type="button" className="only-phone" onClick={() => setListOpen(true)}><Icon name="parts" />Tüm adımlar</button>
         </div>
       </div>
+
+      <aside className="cut-side"><StepList steps={steps} index={index} unit={unit} onPick={go} /></aside>
+      {listOpen && (
+        <Sheet title="Tüm adımlar" onClose={() => setListOpen(false)}>
+          <StepList steps={steps} index={index} unit={unit} onPick={(i) => { go(i); setListOpen(false); }} />
+        </Sheet>
+      )}
     </div>
   );
 };

@@ -1,28 +1,74 @@
 import { createWorker } from 'tesseract.js';
-import { parseOlculer, vote } from './parseOlculer';
+import { guessUnit, parseOlculer, vote } from './parseOlculer';
+import { loadNet, readLines } from './satirOku';
 
-// Gölgeyi siler, tablo çizgilerini temizler, yazıyı okunacak boya getirir.
-async function prepare(file) {
-  let bitmap;
+async function open(file) {
   try {
-    bitmap = await createImageBitmap(file);
+    return await createImageBitmap(file);
   } catch {
     throw new Error('Bu resim açılamadı. JPG veya PNG olarak deneyin.');
   }
-  const longest = Math.max(bitmap.width, bitmap.height);
-  const scale = Math.min(3, 2200 / longest);
-  const w = Math.max(1, Math.round(bitmap.width * scale));
-  const h = Math.max(1, Math.round(bitmap.height * scale));
+}
+
+function draw(bitmap, limit) {
+  const scale = Math.min(3, limit / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  const w = (canvas.width = Math.max(1, Math.round(bitmap.width * scale)));
+  const h = (canvas.height = Math.max(1, Math.round(bitmap.height * scale)));
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, w, h);
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bitmap, 0, 0, w, h);
-  bitmap.close();
+  return { canvas, ctx, w, h };
+}
 
+// --- Ölçü satırı okuyucu: yalnızca "en x boy = adet" bilir, el yazısını da okur ---
+
+let netPromise = null;
+
+function getNet() {
+  if (!netPromise) {
+    netPromise = fetch(`${process.env.PUBLIC_URL}/model/rakam.bin`).then(async (r) => {
+      if (!r.ok) throw new Error('model yok');
+      return loadNet(await r.arrayBuffer());
+    });
+    netPromise.catch(() => { netPromise = null; });
+  }
+  return netPromise;
+}
+
+function turn({ gray, w, h }) {
+  const out = new Uint8ClampedArray(gray.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[x * h + h - 1 - y] = gray[y * w + x];
+  return { gray: out, w: h, h: w };
+}
+
+async function readHandwriting(bitmap, onProgress) {
+  const net = await getNet();
+  const { ctx, w, h } = draw(bitmap, 2000);
+  const px = ctx.getImageData(0, 0, w, h).data;
+  const gray = new Uint8ClampedArray(w * h);
+  for (let i = 0; i < gray.length; i++) gray[i] = 0.3 * px[i * 4] + 0.59 * px[i * 4 + 1] + 0.11 * px[i * 4 + 2];
+
+  // Telefon yere bakarken resim yan dönebiliyor: düz okunamazsa çevirip dene
+  let image = { gray, w, h };
+  let best = [];
+  for (let side = 0; side < 4; side++) {
+    const rows = await readLines(net, image.gray, image.w, image.h, (p) => onProgress((side + p) / (side + 1)));
+    const sure = (list) => list.filter((r) => r.emin).length;
+    if (sure(rows) > sure(best) || (side === 0 && rows.length)) best = rows;
+    if (sure(best) > 0) break;
+    image = turn(image);
+  }
+  return best;
+}
+
+// --- Basılı yazı ve tablolar için Tesseract ---
+
+// Gölgeyi siler, tablo çizgilerini temizler, yazıyı okunacak boya getirir.
+function prepare(bitmap) {
+  const { canvas, ctx, w, h } = draw(bitmap, 2200);
   const image = ctx.getImageData(0, 0, w, h);
   const px = image.data;
   const gray = new Uint8ClampedArray(w * h);
@@ -100,7 +146,40 @@ function getWorker() {
 
 /** Resimdeki ölçüleri okur. */
 export async function readPhoto(file, onProgress) {
-  const canvas = await prepare(file);
+  const bitmap = await open(file);
+  try {
+    let rows = [];
+    try {
+      rows = await readHandwriting(bitmap, onProgress);
+    } catch (e) {
+      console.warn('El yazısı okuyucu çalışmadı', e);
+    }
+    const mine = {
+      rows: rows.map(({ en, boy, adet, emin, kaynak }) => ({ en, boy, adet, emin, kaynak })),
+      unit: guessUnit(rows),
+      text: rows.map((r) => r.kaynak).join('\n'),
+    };
+    // Satırlarda yazı ya da çarpısız sütun varsa başlık, birim ve "adet" sözü önemlidir; onları Tesseract okur
+    const plain = rows.some((r) => r.emin) && rows.every((r) => /^#*[\d.]+x[^# ]+$/.test(r.text));
+    if (plain) return mine;
+
+    onProgress(0);
+    let printed;
+    try {
+      printed = await readPrinted(bitmap, onProgress);
+    } catch (e) {
+      if (rows.length) return mine;
+      throw e;
+    }
+    const sure = (r) => r.rows.filter((x) => x.emin).length;
+    return sure(printed) > 0 && sure(printed) >= sure(mine) ? printed : rows.length ? mine : printed;
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function readPrinted(bitmap, onProgress) {
+  const canvas = prepare(bitmap);
   let worker;
   try {
     worker = await getWorker();
