@@ -1,6 +1,10 @@
 """Emülatörde uygulamayı gerçek bir kişi gibi kullanır. Görüntüler ekran/ klasörüne yazılır."""
 import os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
+import uiautomator2
+
+# Bağlantı hep açık kalır. 'adb shell uiautomator dump' her seferinde yeniden bağlanıp sayfanın eski halini verebiliyor.
+telefon = uiautomator2.connect()
 
 def adb(*a, **k):
     return subprocess.run(['adb', *a], capture_output=True, timeout=60, **k).stdout
@@ -10,12 +14,7 @@ def ekran(ad):
     open(f'ekran/{ad}.png', 'wb').write(adb('exec-out', 'screencap', '-p'))
 
 def dugumler():
-    adb('shell', 'rm', '-f', '/sdcard/u.xml')
-    adb('shell', 'uiautomator', 'dump', '/sdcard/u.xml')
-    try:
-        kok = ET.fromstring(adb('exec-out', 'cat', '/sdcard/u.xml'))
-    except ET.ParseError:
-        return []
+    kok = ET.fromstring(telefon.dump_hierarchy())
     return [(f"{n.get('text') or ''} {n.get('content-desc') or ''}".strip(), list(map(int, re.findall(r'\d+', n.get('bounds'))))) for n in kok.iter('node')]
 
 def bul(yazi, sure=60, kaydir=False):
