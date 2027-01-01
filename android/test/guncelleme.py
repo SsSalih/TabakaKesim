@@ -52,7 +52,10 @@ if bekle(lambda: biri(*KUR, *AYAR), 'kurulum başlamadı') in KUR: dokun_biri(*K
 bekle(lambda: biri(*AYAR), 'Android izin sormadı')
 ekran('2-izin')
 dokun_biri(*AYAR)
-dokun('Allow from this source')
+for _ in range(4):  # yavaş emülatör ilk dokunuşu kaçırabiliyor
+    dokun('Allow from this source')
+    time.sleep(4)
+    if biri(*GUNCELLE): break
 bekle(lambda: biri(*GUNCELLE), 'onay ekranı çıkmadı')  # izin açılınca Android kendisi getirir
 ekran('3-onay')
 dokun_biri(*GUNCELLE)
@@ -70,9 +73,9 @@ bekle(lambda: bildirimde('Kesimci güncellendi'), 'güncellendi bildirimi gelmed
 print('tamam: kapalıyken güncelleme')
 
 # Açıkken: sormadan kapatmaz; bildirime dokununca sorar ve kurar
+time.sleep(31)  # Android art arda sessiz kurulumlar arasında 30 saniye ister
 site_ac()
 yayinla(4)
-time.sleep(31)  # Android art arda sessiz kurulumlar arasında 30 saniye ister
 isi_calistir()
 bekle(lambda: bildirimde('yeni sürümü hazır'), 'yeni sürüm bildirimi gelmedi')
 assert surum() == 3, 'açık uygulama sorulmadan güncellendi'
