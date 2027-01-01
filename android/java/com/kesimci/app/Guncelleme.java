@@ -13,6 +13,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.util.Log;
 
 import org.json.JSONObject;
 
@@ -50,9 +51,11 @@ final class Guncelleme {
     static void zamanla(Context c, boolean yenile) {
         JobScheduler js = c.getSystemService(JobScheduler.class);
         if (!yenile && js.getPendingJob(IS) != null) return;
-        js.schedule(new JobInfo.Builder(IS, new ComponentName(c, GuncelleIsi.class))
-                .setPeriodic(15 * 60 * 1000L).setPersisted(true)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
+        try {
+            js.schedule(new JobInfo.Builder(IS, new ComponentName(c, GuncelleIsi.class))
+                    .setPeriodic(15 * 60 * 1000L).setPersisted(true)
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
+        } catch (RuntimeException e) { Log.e("Kesimci", "Güncelleme denetimi zamanlanamadı", e); } // Uygulama yine de açılsın
     }
 
     // ---- sunucu

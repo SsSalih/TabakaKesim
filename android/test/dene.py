@@ -20,7 +20,12 @@ def ekran(ad):
 def hata(ne):
     ekran('hata')
     print('\n'.join(t for t, _, _ in dugumler() if t))
+    print(adb('logcat', '-d', '-s', 'Kesimci').decode(errors='replace'))
     sys.exit('HATA: ' + ne)
+
+def cokme():
+    kayit = adb('logcat', '-d', '-s', 'AndroidRuntime:E').decode(errors='replace')
+    return kayit if 'Process: ' + PAKET in kayit else ''
 
 def bekle(is_, ne, sure=40):
     son = time.time() + sure
@@ -30,6 +35,7 @@ def bekle(is_, ne, sure=40):
         except (OSError, websocket.WebSocketException, KeyError, IndexError):
             s = None
         if s: return s
+        if c := cokme(): print(c); hata('uygulama çöktü: ' + ne)
         b = yazi("isn't responding") and yazi('Wait')  # emülatörün kendi uygulamaları
         if b and not yazi("Kesimci isn't responding"): tikla((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
         if time.time() > son: hata(ne)
