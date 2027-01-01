@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import CutSheet from './CutSheet';
 import PhotoImport from './PhotoImport';
+import { convertMessage, fromMm, loadUnit, saveUnit, show, toMm } from './birim';
 
 const App = () => {
   // --- THEME STATE ---
@@ -22,8 +23,10 @@ const App = () => {
   const [editingId, setEditingId] = useState(null);
   const [history, setHistory] = useState([]);
   const [saveName, setSaveName] = useState("");
-  const [sheetWidth, setSheetWidth] = useState(2800);
-  const [sheetHeight, setSheetHeight] = useState(2100);
+  // Formdaki değerler seçili birimde, parça listesi her zaman mm
+  const [unit, setUnit] = useState(loadUnit);
+  const [sheetWidth, setSheetWidth] = useState(() => fromMm(2800, unit));
+  const [sheetHeight, setSheetHeight] = useState(() => fromMm(2100, unit));
   const [kerf, setKerf] = useState(3);
   const [allowRotate, setAllowRotate] = useState(false);
   const [allowTrim, setAllowTrim] = useState(false);
@@ -73,8 +76,8 @@ const App = () => {
         request = normalizeKeys(request);
         result = normalizeKeys(result);
 
-        setSheetWidth(request.sheet.width);
-        setSheetHeight(request.sheet.height);
+        setSheetWidth(fromMm(request.sheet.width, unit));
+        setSheetHeight(fromMm(request.sheet.height, unit));
         setKerf(request.sheet.kerfSize);
         setAllowRotate(!!request.allowRotate);
         setAllowTrim(!!request.allowTrim);
@@ -109,20 +112,31 @@ const App = () => {
   };
 
   // --- APP LOGIC ---
+  const changeUnit = (next) => {
+    const convert = (v) => (v === '' ? '' : fromMm(toMm(v, unit), next));
+    setSheetWidth(convert(sheetWidth));
+    setSheetHeight(convert(sheetHeight));
+    setNewPart({ ...newPart, width: convert(newPart.width), height: convert(newPart.height) });
+    setMessage('');
+    setUnit(next);
+    saveUnit(next);
+  };
+
   const handleSavePart = () => {
     if (newPart.width && newPart.height && newPart.count) {
+      const part = { ...newPart, width: toMm(newPart.width, unit), height: toMm(newPart.height, unit) };
       if (editingId) {
-        setParts(parts.map(p => p.id === editingId ? { ...newPart, id: editingId } : p));
+        setParts(parts.map(p => p.id === editingId ? { ...part, id: editingId } : p));
         setEditingId(null);
       } else {
-        setParts([...parts, { ...newPart, id: Date.now() }]);
+        setParts([...parts, { ...part, id: Date.now() }]);
       }
       setNewPart({ width: '', height: '', count: 1 });
     }
   };
 
   const handleEditClick = (part) => {
-    setNewPart({ width: part.width, height: part.height, count: part.count });
+    setNewPart({ width: fromMm(part.width, unit), height: fromMm(part.height, unit), count: part.count });
     setEditingId(part.id);
   };
 
@@ -144,8 +158,8 @@ const App = () => {
       count: Number(p.count)
     })),
     sheet: {
-      width: Number(sheetWidth),
-      height: Number(sheetHeight),
+      width: toMm(sheetWidth, unit),
+      height: toMm(sheetHeight, unit),
       kerfSize: Number(kerf)
     },
     allowRotate,
@@ -164,7 +178,7 @@ const App = () => {
       if (!res.ok) {
         const text = await res.text();
         // Sunucunun kendi açıklaması düz yazıdır; JSON ise teknik hatadır
-        throw new Error(text && !text.startsWith('{') ? text : 'Ölçüler hesaplanamadı. Değerleri kontrol edin.');
+        throw new Error(text && !text.startsWith('{') ? convertMessage(text, unit) : 'Ölçüler hesaplanamadı. Değerleri kontrol edin.');
       }
       showResult(await res.json());
       return true;
@@ -416,20 +430,28 @@ const App = () => {
           <h3 style={{ marginTop: 0 }}>Tabaka & Parça</h3>
 
           <div style={{ marginBottom: '15px' }}>
-            <label style={styles.label}>Tabaka Uzun Kenar (mm)</label>
+            <label style={styles.label} htmlFor="unit">Birim</label>
+            <select id="unit" value={unit} onChange={e => changeUnit(e.target.value)} style={styles.input}>
+              <option value="cm">Santimetre (cm)</option>
+              <option value="mm">Milimetre (mm)</option>
+            </select>
+          </div>
+
+          <div style={{ marginBottom: '15px' }}>
+            <label style={styles.label}>Tabaka Uzun Kenar ({unit})</label>
             <input
               type="number"
               value={sheetWidth}
-              onChange={e => setSheetWidth(Number(e.target.value))}
+              onChange={e => setSheetWidth(e.target.value)}
               style={styles.input}
             />
           </div>
           <div style={{ marginBottom: '20px' }}>
-            <label style={styles.label}>Tabaka Kısa Kenar (mm)</label>
+            <label style={styles.label}>Tabaka Kısa Kenar ({unit})</label>
             <input
               type="number"
               value={sheetHeight}
-              onChange={e => setSheetHeight(Number(e.target.value))}
+              onChange={e => setSheetHeight(e.target.value)}
               style={styles.input}
             />
           </div>
@@ -474,7 +496,7 @@ const App = () => {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
             <div>
-              <label style={styles.label}>En (mm)</label>
+              <label style={styles.label}>En ({unit})</label>
               <input
                 aria-label="Parça eni"
                 type="number"
@@ -484,7 +506,7 @@ const App = () => {
               />
             </div>
             <div>
-              <label style={styles.label}>Boy (mm)</label>
+              <label style={styles.label}>Boy ({unit})</label>
               <input
                 aria-label="Parça boyu"
                 type="number"
@@ -540,7 +562,7 @@ const App = () => {
                   marginBottom: '2px'
                 }}
               >
-                <span style={{ flex: 1 }}>{p.count} adet - {p.width}x{p.height} mm {editingId === p.id && <b>(Dz)</b>}</span>
+                <span style={{ flex: 1 }}>{p.count} adet - {show(p.width, unit)}x{show(p.height, unit)} {unit} {editingId === p.id && <b>(Dz)</b>}</span>
                 <button aria-label="Parçayı sil" onClick={e => handleRemovePart(e, p.id)} style={{ background: 'none', border: 'none', color: '#dc3545', fontSize: '18px', lineHeight: 1, cursor: 'pointer' }}>×</button>
               </div>
             ))}
@@ -595,7 +617,7 @@ const App = () => {
                   </button>
                 ))}
               </div>
-              <CutSheet result={optimizationResult[activeSheet]} theme={theme} styles={styles} isMobile={isMobile} />
+              <CutSheet result={optimizationResult[activeSheet]} unit={unit} theme={theme} styles={styles} isMobile={isMobile} />
             </>
           )}
         </div>

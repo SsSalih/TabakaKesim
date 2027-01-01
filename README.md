@@ -14,6 +14,10 @@ Testere payı her kesimde düşülür. Bantlar tabakanın uzun kenarı boyunca g
 - **Parçalar döndürülebilir:** Desensiz malzemede en ile boy yer değiştirebilir.
 - **Bant artığından dar parça da çıkar:** Bandın ucunda kalan yere daha dar parçalar konur. Bu parçalar için bir kesim daha gerekir.
 
+## Birim
+
+Ölçüler varsayılan olarak cm girilir ve gösterilir. "Birim" ayarından mm seçilebilir, seçim tarayıcıda hatırlanır. Testere payı her zaman mm'dir.
+
 ## Resimden ölçü okuma
 
 "Resimden ölçü oku" ile ölçü listesinin fotoğrafı seçilir. Okuma tarayıcıda yapılır, resim hiçbir yere gönderilmez. Bulunan ölçüler hesaba girmeden önce düzeltilebilir bir listede gösterilir. Net okunamayan satırlar sarı çerçevelidir.

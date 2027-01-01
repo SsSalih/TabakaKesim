@@ -1,11 +1,11 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Line, Text, Group, Arrow } from 'react-konva';
+import { describeStep, show } from './birim';
 
 const PHASES = { rip: '1. EN: bantları ayır', cross: '2. BOY: bantları kes' };
-const mm = (n) => String(Math.round(n * 10) / 10).replace('.', ',');
 
 // Tek tabakanın çizimi ve kesim adımları
-const CutSheet = ({ result, theme, styles, isMobile }) => {
+const CutSheet = ({ result, unit, theme, styles, isMobile }) => {
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [box, setBox] = useState({ width: 600, height: 400 });
@@ -54,6 +54,7 @@ const CutSheet = ({ result, theme, styles, isMobile }) => {
 
   const scale = Math.max(0.02, Math.min((box.width - 24) / sheet.width, (box.height - 24) / sheet.height));
   const s = (v) => v * scale;
+  const len = (v) => show(v, unit);
   const done = (number) => step.stepNumber >= number;
   const finishedCount = layout.filter((p) => done(p.finishedAtStep)).length;
   const allDone = index === last;
@@ -86,12 +87,12 @@ const CutSheet = ({ result, theme, styles, isMobile }) => {
         >{playing ? 'Durdur' : 'Oynat'}</button>
         <button onClick={() => go(last)} style={{ ...styles.button, padding: '8px 14px', backgroundColor: '#6c757d' }}>Sonuç</button>
         <span style={{ fontSize: '14px', marginLeft: 'auto' }}>
-          Kesilen {finishedCount}/{layout.length} parça · Fire %{mm(result.wastePercent)}
+          Kesilen {finishedCount}/{layout.length} parça · Fire %{String(result.wastePercent).replace('.', ',')}
         </span>
       </div>
 
       <div aria-live="polite" style={{ padding: '10px', marginBottom: '8px', borderRadius: '4px', backgroundColor: theme.panelBg, border: `1px solid ${theme.panelBorder}`, fontSize: '17px', fontWeight: 600 }}>
-        {step.description}
+        {describeStep(step, result, unit)}
       </div>
 
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: '8px' }}>
@@ -113,7 +114,7 @@ const CutSheet = ({ result, theme, styles, isMobile }) => {
               {allDone && offcuts.map((o, i) => (
                 <Group key={i}>
                   <Rect x={s(o.x)} y={s(o.y)} width={s(o.w)} height={s(o.h)} fill="#d1d5db" stroke="#9ca3af" strokeWidth={1} />
-                  {label('t', o, `artan ${mm(Math.min(o.w, o.h))}x${mm(Math.max(o.w, o.h))}`, '#4b5563')}
+                  {label('t', o, `artan ${len(Math.min(o.w, o.h))}x${len(Math.max(o.w, o.h))}`, '#4b5563')}
                 </Group>
               ))}
 
@@ -124,7 +125,7 @@ const CutSheet = ({ result, theme, styles, isMobile }) => {
                   <Group key={i}>
                     <Rect x={s(p.x)} y={s(p.y)} width={s(p.w)} height={s(p.h)} fill={ready ? '#86efac' : undefined}
                       stroke={ready ? '#166534' : '#8a7a4a'} strokeWidth={1} dash={ready ? undefined : [3, 4]} />
-                    {label('t', p, `${mm(p.en)}x${mm(p.boy)}${p.rotated ? ' ↻' : ''}`, '#1f2937', ready)}
+                    {label('t', p, `${len(p.en)}x${len(p.boy)}${p.rotated ? ' ↻' : ''}`, '#1f2937', ready)}
                   </Group>
                 );
               })}
@@ -156,9 +157,9 @@ const CutSheet = ({ result, theme, styles, isMobile }) => {
                   style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', padding: '7px 10px', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit', color: i === index ? '#fff' : theme.text, backgroundColor: i === index ? '#007bff' : 'transparent', opacity: i < index ? 0.6 : 1 }}
                 >
                   {item.stepNumber}. {item.phase === 'start' ? 'Plakayı koy'
-                    : item.phase === 'rip' ? `Boydan boya ${mm(item.measure)} mm (${item.stripNumber}. bant)`
-                    : item.phase === 'trim' ? `${item.stripNumber}. bant: ${mm(item.measure)} mm'ye daralt`
-                    : `${item.stripNumber}. bant: ${mm(item.measure)} mm`}
+                    : item.phase === 'rip' ? `Boydan boya ${len(item.measure)} ${unit} (${item.stripNumber}. bant)`
+                    : item.phase === 'trim' ? `${item.stripNumber}. bant: ${len(item.measure)} ${unit}'ye daralt`
+                    : `${item.stripNumber}. bant: ${len(item.measure)} ${unit}`}
                 </button>
               </React.Fragment>
             );
