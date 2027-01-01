@@ -46,7 +46,8 @@ def dugumler():
              list(map(int, re.findall(r'-?\d+', n.get('bounds') or '')))) for n in kok.iter('node')]
 
 def yazi(s):
-    return next((b for t, _, b in dugumler() if s in t and len(b) == 4), None)
+    uyan = [(t != s, b) for t, _, b in dugumler() if s in t and len(b) == 4]
+    return min(uyan, key=lambda x: x[0])[1] if uyan else None  # birebir aynı yazı önce gelir
 
 def dokun(s, sure=40):
     b = bekle(lambda: yazi(s), f'"{s}" görünmedi', sure)
