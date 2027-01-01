@@ -1,109 +1,167 @@
-"""Emülatörde uygulamayı gerçek bir kişi gibi kullanır. Görüntüler ekran/ klasörüne yazılır."""
-import os, re, subprocess, sys, time
+"""Emülatörde uygulamayı gerçek bir kişi gibi kullanır. Görüntüler ekran/ klasörüne yazılır.
+
+Dokunuşlar gerçektir. Sitenin içi WebView hata ayıklama bağlantısından okunur, çünkü Android'in
+ekran dökümü dosya seçiciden dönünce sayfanın eski halinde kalıyor.
+"""
+import json, os, re, subprocess, sys, time, urllib.request
 import xml.etree.ElementTree as ET
-import uiautomator2
+import uiautomator2, websocket
 
-# Bağlantı hep açık kalır. 'adb shell uiautomator dump' her seferinde yeniden bağlanıp sayfanın eski halini verebiliyor.
 telefon = uiautomator2.connect()
+PAKET = 'com.kesimci.app'
 
-def adb(*a, **k):
-    return subprocess.run(['adb', *a], capture_output=True, timeout=60, **k).stdout
+def adb(*a):
+    return subprocess.run(['adb', *a], capture_output=True, timeout=60).stdout
 
 def ekran(ad):
     os.makedirs('ekran', exist_ok=True)
     open(f'ekran/{ad}.png', 'wb').write(adb('exec-out', 'screencap', '-p'))
 
+def hata(ne):
+    ekran('hata')
+    print('\n'.join(t for t, _, _ in dugumler() if t))
+    sys.exit('HATA: ' + ne)
+
+def bekle(is_, ne, sure=40):
+    son = time.time() + sure
+    while True:
+        try:
+            s = is_()
+        except (OSError, websocket.WebSocketException, KeyError, IndexError):
+            s = None
+        if s: return s
+        if time.time() > son: hata(ne)
+        time.sleep(0.7)
+
+def tikla(x, y):
+    adb('shell', 'input', 'tap', str(int(x)), str(int(y)))
+    time.sleep(1)
+
+# ---- telefonun kendi ekranları
 def dugumler():
     kok = ET.fromstring(telefon.dump_hierarchy())
-    return [(f"{n.get('text') or ''} {n.get('content-desc') or ''}".strip(), list(map(int, re.findall(r'\d+', n.get('bounds'))))) for n in kok.iter('node')]
+    return [(f"{n.get('text') or ''} {n.get('content-desc') or ''}".strip(), n.get('class') or '',
+             list(map(int, re.findall(r'-?\d+', n.get('bounds') or '')))) for n in kok.iter('node')]
 
-def bul(yazi, sure=60, kaydir=False):
-    son = time.time() + sure
-    while time.time() < son:
-        hepsi = dugumler()
-        # "Uygulama yanıt vermiyor" gibi emülatör pencerelerini geç
-        for t, b in hepsi:
-            if t == 'Wait':
-                adb('shell', 'input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2))
-        for t, b in hepsi:
-            if yazi in t and b[3] - b[1] > 8 and b[2] > b[0]:
-                return b
-        if kaydir:
-            adb('shell', 'input', 'swipe', '500', '1400', '500', '900', '300')
-        time.sleep(1)
-    ekran('hata')
-    print('\n'.join(t for t, _ in dugumler() if t))
-    sys.exit(f'HATA: "{yazi}" görünmedi')
+def yazi(s):
+    return next((b for t, _, b in dugumler() if s in t and len(b) == 4), None)
 
-def dokun(yazi, **k):
-    b = bul(yazi, **k)
-    adb('shell', 'input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2))
+def dokun(s, sure=40):
+    b = bekle(lambda: yazi(s), f'"{s}" görünmedi', sure)
+    tikla((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+
+def onde():
+    return telefon.app_current()['package']
+
+# ---- site
+def js(kod):
+    pid = adb('shell', 'pidof', PAKET).decode().split()[0]
+    adb('forward', 'tcp:9333', f'localabstract:webview_devtools_remote_{pid}')
+    sayfa = json.load(urllib.request.urlopen('http://127.0.0.1:9333/json', timeout=5))[0]
+    ws = websocket.create_connection(sayfa['webSocketDebuggerUrl'], timeout=10, suppress_origin=True)
+    try:
+        ws.send(json.dumps({'id': 1, 'method': 'Runtime.evaluate', 'params': {'expression': kod, 'returnByValue': True}}))
+        while True:
+            c = json.loads(ws.recv())
+            if c.get('id') == 1: return c['result']['result'].get('value')
+    finally:
+        ws.close()
+
+def sitede(s):
+    return js(f'document.body.innerText.includes({json.dumps(s)})')
+
+def site_dokun(s):
+    """Yazıyı taşıyan düğmeyi ekrana getirip gerçekten dokunur."""
+    yer = bekle(lambda: js(f"""(() => {{
+        const e = [...document.querySelectorAll('button,label')].filter(x => x.innerText.includes({json.dumps(s)})).pop();
+        if (!e) return null;
+        e.scrollIntoView({{block: 'center'}});
+        const r = e.getBoundingClientRect();
+        return [(r.left + r.width / 2) * devicePixelRatio, (r.top + r.height / 2) * devicePixelRatio];
+    }})()"""), f'sitede "{s}" düğmesi yok')
+    tikla(web[0] + yer[0], web[1] + yer[1])
+
+def liste_sec():
+    site_dokun('kesim listesi ekle')
+    bekle(lambda: onde() != PAKET, 'dosya seçici açılmadı')
     time.sleep(2)
-
-def var(yazi, sure):
-    son = time.time() + sure
-    while time.time() < son:
-        if any(yazi in t for t, _ in dugumler()): return True
-        time.sleep(1)
-    return False
-
-def dosyaSec():
-    if not var('liste.csv', 8):
+    ekran('2-dosya-secici')
+    if not yazi('liste.csv'):
         dokun('Show roots')
         dokun('Downloads')
-    for _ in range(5):  # yavaş emülatör ilk dokunuşu kaçırabiliyor
+    for _ in range(4):  # yavaş emülatör ilk dokunuşu kaçırabiliyor
+        if onde() == PAKET: break
         dokun('liste.csv')
-        if var('6 parçayı ekle', 10): return
-    ekran('hata')
-    sys.exit('HATA: seçilen dosya okunmadı')
+        time.sleep(2)
+    bekle(lambda: sitede('6 parçayı ekle'), 'seçilen liste okunmadı')
 
 def ac():
-    adb('shell', 'am', 'force-stop', 'com.kesimci.app')
-    adb('shell', 'am', 'start', '-n', 'com.kesimci.app/.AnaEkran')
+    adb('shell', 'am', 'force-stop', PAKET)
+    adb('shell', 'am', 'start', '-n', PAKET + '/.AnaEkran')
 
 adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1')
+for izin in ('CAMERA', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'RECORD_AUDIO'):
+    adb('shell', 'pm', 'grant', 'com.android.camera2', 'android.permission.' + izin)
 adb('logcat', '-c')
 adb('push', 'android/test/liste.csv', '/sdcard/Download/liste.csv')
 ac()
-bul('Tabaka & Parça', sure=120)
+bekle(lambda: sitede('Tabaka & Parça'), 'site açılmadı', 90)
+web = bekle(lambda: next((b for _, c, b in dugumler() if c == 'android.webkit.WebView'), None), 'WebView yok')
 ekran('1-acilis')
 
-dokun('kesim listesi ekle', kaydir=True)
-var('liste.csv', 10)
-ekran('2-dosya-secici')
-dosyaSec()
+liste_sec()
 ekran('3-liste-okundu')
-
 # Geri tuşu uygulamadan çıkarmaz, pencereyi kapatır
 adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
-time.sleep(2)
-assert not any('6 parçayı ekle' in t for t, _ in dugumler()), 'geri tuşu pencereyi kapatmadı'
-dokun('kesim listesi ekle')
-dosyaSec()
-dokun('6 parçayı ekle', kaydir=True)
-bul('Adım 1 /', kaydir=True)
-ekran('4-kesim-plani')
+bekle(lambda: not sitede('6 parçayı ekle'), 'geri tuşu pencereyi kapatmadı', 10)
+assert onde() == PAKET, 'geri tuşu uygulamadan çıkardı'
+print('tamam: liste okundu, geri tuşu')
 
-for _ in range(8):
-    if any('Resimden ölçü oku' in t for t, _ in dugumler()): break
-    adb('shell', 'input', 'swipe', '500', '600', '500', '1500', '300')
-dokun('Resimden ölçü oku')
-time.sleep(3)
-ekran('5-resim-secici')
-onde = adb('shell', 'dumpsys', 'activity', 'activities').decode(errors='replace')
-assert re.search(r'(ResumedActivity|mCurrentFocus).*(hooser|esolver|ntentresolver|ocumentsui|photopicker)', onde), 'resim seçici açılmadı'
-adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+liste_sec()
+site_dokun('6 parçayı ekle')
+bekle(lambda: sitede('Adım 1 /'), 'kesim planı çıkmadı')
 time.sleep(2)
-bul('Resimden ölçü oku')  # vazgeçince uygulamaya dönülür
+ekran('4-kesim-plani')
+print('tamam: kesim planı')
+
+# Kamerayla çek
+site_dokun('Resimden ölçü oku')
+bekle(lambda: onde() != PAKET, 'resim seçici açılmadı')
+time.sleep(2)
+ekran('5-resim-secici')
+dokun('Camera')
+time.sleep(5)
+ekran('6-kamera')
+for _ in range(3):
+    if yazi('NEXT'): dokun('NEXT')
+dokun('Shutter')
+time.sleep(3)
+dokun('Done')
+bekle(lambda: js("[...document.querySelectorAll('[role=dialog] img, [role=dialog] canvas')].some(x => (x.naturalWidth || x.width) > 100)"), 'çekilen fotoğraf siteye gelmedi')
+ekran('7-fotograf-geldi')
+print('tamam: kamera')
+
+# Seçmekten vazgeçince uygulama çalışmaya devam eder, boş fotoğraf kalmaz
+adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+site_dokun('Resimden ölçü oku')
+bekle(lambda: onde() != PAKET, 'resim seçici ikinci kez açılmadı')
+adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+bekle(lambda: onde() == PAKET, 'vazgeçince uygulamaya dönülmedi')
+time.sleep(1)
+kayitlar = adb('shell', 'content', 'query', '--uri', 'content://media/external/images/media', '--projection', '_display_name').decode()
+assert kayitlar.count('kesimci-') == 1, 'galeride boş kayıt kaldı: ' + kayitlar
+print('tamam: vazgeçme')
 
 # Sunucu yokken anlaşılır ekran
-subprocess.run(['pkill', '-f', 'TabakaKesim.dll|TabakaKesim/bin'])
-time.sleep(2)
+subprocess.run(['pkill', '-f', 'TabakaKesim.dll'])
+time.sleep(1)
 ac()
-bul('Sunucuya ulaşılamadı')
-bul('Yeniden dene')
-ekran('6-sunucu-yok')
+bekle(lambda: yazi('Sunucuya ulaşılamadı') and yazi('Yeniden dene'), 'bağlantı hatası ekranı çıkmadı')
+ekran('8-sunucu-yok')
+dokun('Adresi değiştir')
+bekle(lambda: yazi('Bağlan'), 'adres ekranı açılmadı')
+ekran('9-adres')
 
 kayit = adb('logcat', '-d', '-s', 'AndroidRuntime:E').decode(errors='replace')
-assert 'com.kesimci.app' not in kayit, kayit
+assert PAKET not in kayit, kayit
 print('TAMAM')

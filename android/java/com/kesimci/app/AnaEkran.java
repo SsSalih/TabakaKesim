@@ -6,6 +6,7 @@ import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -51,6 +52,7 @@ public class AnaEkran extends Activity {
     protected void onCreate(Bundle durum) {
         super.onCreate(durum);
         ayar = getSharedPreferences("ayar", MODE_PRIVATE);
+        WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         kok = new FrameLayout(this);
         kok.setBackgroundColor(getColor(R.color.koyu));
         // Sayfa durum çubuğunun, alt tuşların ve klavyenin altında kalmasın

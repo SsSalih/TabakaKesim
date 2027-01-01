@@ -18,7 +18,8 @@ mkdir -p "$tmp/res/values" "$tmp/gen" "$tmp/sinif" "$tmp/dex"
 printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><string name="adres" translatable="false">%s</string></resources>\n' "${ADRES:-}" > "$tmp/res/values/adres.xml"
 "$bt/aapt2" compile --dir res -o "$tmp/res1.zip"
 "$bt/aapt2" compile --dir "$tmp/res" -o "$tmp/res2.zip"
-"$bt/aapt2" link -I "$jar" --manifest AndroidManifest.xml --java "$tmp/gen" --min-sdk-version 26 --target-sdk-version 35 \
+# Deneme paketinde sayfanın içi okunabilsin; yayın paketinde kapalıdır
+"$bt/aapt2" link $([ -n "${IMZA:-}" ] || echo --debug-mode) -I "$jar" --manifest AndroidManifest.xml --java "$tmp/gen" --min-sdk-version 26 --target-sdk-version 35 \
   --version-code "$no" --version-name "1.0.$no" -o "$tmp/ham.apk" "$tmp/res1.zip" "$tmp/res2.zip"
 javac -nowarn -encoding UTF-8 --release 17 -cp "$jar" -d "$tmp/sinif" $(find java "$tmp/gen" -name '*.java')
 (cd "$tmp/sinif" && jar cf "$tmp/sinif.jar" .)
