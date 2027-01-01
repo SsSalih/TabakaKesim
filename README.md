@@ -55,3 +55,15 @@ HOST=kullanici@sunucu bash deploy/sunucuya-yukle.sh
 ```
 
 Windows paketini sitedeki `/indir/Kesimci-Windows.zip` adresine koymak için: `HOST=kullanici@sunucu bash deploy/windows-paketi.sh`
+
+## Android uygulaması
+
+Uygulama sunucudaki siteyi açar, telefonda Tailscale açık olmalı. Fotoğraf çekme, galeriden resim ve dosyadan kesim listesi seçme çalışır. Site değişince uygulamayı yeniden kurmak gerekmez.
+
+İmzalayıp sitedeki `/indir/Kesimci.apk` adresine koymak için (`SURUM` her yayında artmalı, imza anahtarı `~/kesimci-imza` içinde durur ve değişmemeli):
+
+```bash
+HOST=kullanici@sunucu ADRES=http://sunucu:4300 SURUM=2 bash deploy/android-paketi.sh
+```
+
+`android/` değişince GitHub uygulamayı bir emülatörde dener.
